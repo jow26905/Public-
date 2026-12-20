@@ -1,5 +1,5 @@
 // JOW Revision - service worker (makes the site installable and opens offline)
-const CACHE = 'jow-v1';
+const CACHE = 'jow-v2';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
