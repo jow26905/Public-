@@ -1,34 +1,48 @@
-// JOW Learning Services - service worker (makes the site installable, opens offline and shows notifications)
-const CACHE = 'jow-v7';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+// JOW Learning Services - service worker
+// Makes the app installable and lets pages already opened load when offline.
+// It only stores files from your own site. Firebase (login, data, chats) is never cached.
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
+const CACHE = 'jow-v1';
+const CORE_FILES = [
+  './',
+  './index.html',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(CORE_FILES)).catch(() => {})
+  );
   self.skipWaiting();
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+    )
+  );
   self.clients.claim();
 });
 
-// Only handle this site's own files; Firebase data always comes live from the internet
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
-  );
-});
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
 
-// Tapping a notification opens the app (or brings it to the front)
-self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) { if ('focus' in c) return c.focus(); }
-    return self.clients.openWindow('./');
-  }));
+  // Only handle normal page/file requests from this site.
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+
+  // Network first, so users always get your latest updates.
+  // If there is no internet, fall back to the saved copy.
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put(req, copy));
+        return res;
+      })
+      .catch(() => caches.match(req).then((r) => r || caches.match('./index.html')))
+  );
 });
