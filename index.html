@@ -264,8 +264,18 @@ auth.onAuthStateChanged(async u=>{
   if(S.traderSignup&&u&&!u.isAnonymous)return; /* doSchoolStaffLogin() finishes the sign-up itself */
   S.learner=null;S.teacher=null;S.role=null;S.request=null;stopReqWatch();
   if(!u){
-    try{await auth.signInAnonymously();}
-    catch(e){render(`<div class="card"><h2>Setup needed</h2><p>Learner sign-in is not switched on yet. Admin: in Firebase go to <b>Authentication → Sign-in method</b> and enable <b>Anonymous</b>.</p><p class="muted">${esc(e.code||e.message)}</p><button onclick="staffLogin()">Teacher / Admin login</button></div>`);}
+    /* slow phones / weak network: try a few times before showing any message */
+    let err=null;
+    for(let i=0;i<4;i++){
+      try{await auth.signInAnonymously();err=null;break;}
+      catch(e){err=e;if(e.code==="auth/operation-not-allowed"||e.code==="auth/admin-restricted-operation")break;
+        render(`<div class="card"><h2>Connecting…</h2><p>The internet is slow. Trying again (${i+1} of 4)…</p></div>`);
+        await new Promise(r=>setTimeout(r,1500*(i+1)));}
+    }
+    if(err){
+      if(err.code==="auth/operation-not-allowed"||err.code==="auth/admin-restricted-operation")render(`<div class="card"><h2>Setup needed</h2><p>Learner sign-in is not switched on yet. Admin: in Firebase go to <b>Authentication → Sign-in method</b> and enable <b>Anonymous</b>.</p><p class="muted">${esc(err.code||err.message)}</p><button onclick="staffLogin()">Teacher / Admin login</button></div>`);
+      else render(`<div class="card"><h2>📶 Weak internet</h2><p>JOW could not connect. Check that data or Wi-Fi is on, then tap Try again.</p><p class="muted">${esc(err.code||err.message)}</p><button onclick="location.reload()">Try again</button><button class="ghost" onclick="staffLogin()">Teacher / Admin login</button></div>`);
+    }
     return;
   }
   try{
