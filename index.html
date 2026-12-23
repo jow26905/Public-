@@ -103,6 +103,7 @@ const STAFF_DOMAIN = "staff.jow-junior-revision.firebaseapp.com";
 const STAFF_ROLES = {principal:{n:"Principal",c:"PRN"},headteacher:{n:"Headteacher",c:"HDT"},director:{n:"Director",c:"DIR"},bursar:{n:"Bursar",c:"BUR"}};
 const PAY_SERVER = "";        /* AUTOMATIC M-PESA: paste your Cloudflare Worker link here, e.g. "https://jow-mpesa.yourname.workers.dev". Leave "" to confirm payments by hand */
 const PARENT_FEE = 300;       /* KSh each parent pays per term. Put 0 to make it free */
+const SCHOOL_PLANS = [{terms:1,price:10000},{terms:2,price:19000},{terms:3,price:27000}]; /* whole-school payment options (KSh) */
 const STAFF_FEE = 500;        /* KSh each principal, headteacher, director or bursar pays per term. Put 0 to make it free */
 const GRADES = ["7","8","9"];
 /* Rubric performance levels (Junior School 8-point scale) */
@@ -167,14 +168,23 @@ function goBack(){if(S.backFn)S.backFn();}
 function asArr(x){return Array.isArray(x)?x:Object.values(x||{});}
 function schoolName(id){return id==="_all"?"All schools":id==="_none"?"School not listed":(S.schools[id]&&S.schools[id].name)||"Unknown school";}
 async function loadSchools(){S.schools=(await rawGet("schools").catch(()=>null))||{};}
+/* ---- whole-school payment ---- */
+function schoolUntil(sc){return +((S.schools||{})[sc]||{}).paidUntil||0;}
+function schoolActive(sc){return !!sc&&schoolUntil(sc)>Date.now();}
+function isSchoolAdmin(){return S.role==="staff"&&!!S.staff&&!!S.user&&((S.schools||{})[S.staff.school]||{}).admin===S.user.uid&&schoolActive(S.staff.school);}
+function planName(n){return n===3?"Full year (3 terms)":n+" term"+(n>1?"s":"");}
 function sortedSchools(){return Object.entries(S.schools).sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name)));}
 function feeOn(){return TEACHER_FEE>0;}
-function paidUntil(t){if(!feeOn()||!ACCESS_DAYS)return Infinity;return +t.paidUntil||((+t.approvedAt||Date.now())+ACCESS_DAYS*864e5);}
+function paidUntil(t){if(!feeOn()||!ACCESS_DAYS)return Infinity;return Math.max(+t.paidUntil||((+t.approvedAt||Date.now())+ACCESS_DAYS*864e5),schoolUntil(t.school));}
 function isExpired(t){return Date.now()>paidUntil(t);}
 function daysLeft(t){return Math.ceil((paidUntil(t)-Date.now())/864e5);}
 function fmtDate(ts){return new Date(ts).toLocaleDateString("en-KE",{dateStyle:"medium"});}
 function payText(){return `Pay <b>KSh ${TEACHER_FEE}</b> by M-Pesa to <b>${esc(MPESA_PAY_TO||"the M-Pesa number the admin gives you")}</b>${ACCESS_DAYS?` for ${ACCESS_DAYS} days of access`:" (one-time payment)"}. Then type the M-Pesa confirmation code from your SMS (e.g. SLK4H2XY9Q).`;}
-function readCode(id){return val(id).toUpperCase().replace(/[^A-Z0-9]/g,"");}
+/* M-Pesa: accept the whole pasted SMS or just the code */
+function readCode(id){const raw=val(id).toUpperCase(),m=raw.match(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{10}\b/);return m?m[0]:raw.replace(/[^A-Z0-9]/g,"");}
+function readAmt(id){const m=val(id).replace(/,/g,"").match(/KSH\s*([0-9]+(?:\.[0-9]+)?)/i);return m?Math.round(+m[1]):0;}
+function amtLow(id,fee){const a=readAmt(id);if(a&&fee&&a<fee){toast(`The M-Pesa SMS shows KSh ${a}, but the fee is KSh ${fee}. Please pay the balance first.`,1);return true;}return false;}
+function codeHint(){return `<small class="muted">Tip: copy the whole M-Pesa SMS and paste it here, or type only the code.</small>`;}
 function codeOk(c){return /^[A-Z0-9]{10}$/.test(c);}
 function genCode(prefix){const A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",r=crypto.getRandomValues(new Uint32Array(8));let s="";for(let i=0;i<8;i++){s+=A[r[i]%A.length];if(i===3)s+="-";}return prefix+"-"+s;}
 function smsHref(phone,msg){return `sms:${encodeURIComponent(phone||"")}?body=${encodeURIComponent(msg)}`;}
@@ -278,7 +288,7 @@ auth.onAuthStateChanged(async u=>{
       if(t&&t.active){
         S.role="teacher";S.teacher=t;S.classGrades=await loadClassGrades();
         if(isExpired(t)){S.role="expired";expiredScreen();}
-        else if(!t.subjects||!Object.keys(t.subjects).length)passkeyScreen();else staffHome();
+        else if(!t.subjects||!Object.keys(t.subjects).length)passkeyScreen();else if(newKeys(t))autoUnlock().then(ok=>{if(!ok)staffHome();});else staffHome();
       }else if(S.request){S.role="pending";pendingScreen(t);}
       else{toast("This account has no teacher access.",1);await auth.signOut();return;}
     }
@@ -588,7 +598,7 @@ function teacherRegister(){
   <label>Grades you teach</label>${gradeChecks("rg_")}
   <label>Learning areas you teach</label>${subjChecks("rq_")}
   ${feeOn()&&stkOn()?`<div class="alert amber">💰 Teacher access costs <b>KSh ${TEACHER_FEE}</b>${ACCESS_DAYS?` per ${ACCESS_DAYS} days`:""}. After you send this form you will pay by M-Pesa on your phone and get your passkey immediately.</div>`:""}
-  ${feeOn()&&!stkOn()?`<div class="alert amber">💰 ${payText()}</div><label>M-Pesa confirmation code<input id="rmc" autocapitalize="characters" maxlength="12" placeholder="e.g. SLK4H2XY9Q"></label>`:""}
+  ${feeOn()&&!stkOn()?`<div class="alert amber">💰 ${payText()}<br><small>If your school has paid for JOW, no payment is needed: leave the M-Pesa box empty.</small></div><label>M-Pesa SMS or code<textarea id="rmc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}`:""}
   <label>Choose a username (letters/numbers, no spaces)<input id="ru" autocapitalize="none" maxlength="30"></label>
   <label>Choose a password (at least 6 characters)<input id="rpw" type="password"></label>
   <label>Repeat password<input id="rpw2" type="password"></label>
@@ -604,10 +614,12 @@ async function doRegister(){
   if(!/^[a-z0-9._-]{3,30}$/.test(username))return toast("Username: 3–30 letters/numbers, no spaces",1);
   if(pw.length<6)return toast("Password must be at least 6 characters",1);
   if(pw!==document.getElementById("rpw2").value)return toast("The two passwords are different",1);
-  const mpesaCode=feeOn()&&!stkOn()?readCode("rmc"):"";
-  if(feeOn()&&!stkOn()&&!codeOk(mpesaCode))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
+  const free=sel&&sel!=="__new"&&schoolActive(sel);
+  const mpesaCode=feeOn()&&!stkOn()&&!free?readCode("rmc"):"";
+  if(feeOn()&&!stkOn()&&!free&&!codeOk(mpesaCode))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
+  if(feeOn()&&!stkOn()&&!free&&amtLow("rmc",TEACHER_FEE))return;
   const req={name,phone,username,schoolId,schoolText,grades,subjects,status:"pending",ts:Date.now()};
-  if(feeOn()&&!stkOn())req.mpesaCode=mpesaCode;
+  if(feeOn()&&!stkOn()&&!free)req.mpesaCode=mpesaCode;
   S.registering=req;
   try{
     const cred=await auth.createUserWithEmailAndPassword(username+"@"+TEACHER_DOMAIN,pw);
@@ -636,29 +648,52 @@ function pendingScreen(t){
   <p class="muted">School: ${esc(r.schoolText||"")} · Learning areas requested: ${esc(subjNames(r.subjects))}</p>
   ${feeOn()&&stkOn()&&r.status==="pending"&&!r.mpesaCode&&r.kind!=="more"?stkBox("teacher",r.phone,"()=>location.reload()"):""}
   ${adminSmsButton()}<button class="ghost" onclick="location.reload()">Check again</button></div>`);
+  watchMyRequest();
+}
+function watchMyRequest(){
+  if(!S.user||S.reqSelfRef)return;
+  const first=(S.request||{}).status;S.reqSelfRef=db.ref("teacherRequests/"+S.user.uid);
+  S.reqSelfRef.on("value",snap=>{const v=snap.val();if(!v||v.status==="pending"||v.status===first)return;
+    if(v.status==="approved"&&v.kind!=="renew"&&!v.keys)return;
+    S.reqSelfRef.off();toast(v.status==="approved"?"✅ Payment confirmed":"Update from the admin");setTimeout(()=>location.reload(),1200);});
 }
 function renewForm(){
   const r=S.request||{};
   if(r.kind==="renew"&&r.status==="pending")return `<div class="alert amber">⏳ Your payment (code <b>${esc(r.mpesaCode||"")}</b>) has been sent. The admin will confirm it soon. Tap "Check again" later.</div><button class="ghost" onclick="location.reload()">Check again</button>`;
   if(stkOn())return stkBox("renew",(S.teacher&&S.teacher.phone)||r.phone||"","()=>location.reload()");
-  return `<p>${payText()}</p><label>M-Pesa confirmation code<input id="rnc" autocapitalize="characters" maxlength="12" placeholder="e.g. SLK4H2XY9Q"></label><button onclick="sendRenewal()">Send payment code</button>`;
+  return `<p>${payText()}</p><label>M-Pesa SMS or code<textarea id="rnc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}<button onclick="sendRenewal()">Send payment code</button>`;
 }
 function expiredScreen(){
   const T=S.teacher;
   render(`<div class="card"><h2>Hello, ${esc(T.name)}</h2><div class="alert red"><b>Your teacher access ended on ${fmtDate(paidUntil(T))}.</b> Renew to keep using JOW Learning Services. Your notes, homework and learners' work are kept safe.</div>${renewForm()}${adminSmsButton()}</div>`);
+  if((S.request||{}).kind==="renew"&&(S.request||{}).status==="pending")watchMyRequest();
 }
 async function sendRenewal(){
   const code=readCode("rnc");if(!codeOk(code))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
+  if(amtLow("rnc",TEACHER_FEE))return;
   const T=S.teacher,r=S.request||{},subjects={};Object.keys(T.subjects||{}).forEach(k=>subjects[k]=true);
   const upd={kind:"renew",status:"pending",mpesaCode:code,ts:Date.now(),name:T.name||r.name||"",phone:T.phone||r.phone||"",username:T.username||r.username||"",schoolId:T.school||"",schoolText:schoolName(T.school),grades:T.grades||"",subjects};
   try{await db.ref("teacherRequests/"+S.user.uid).update(upd);}catch(e){return toast("Could not send: "+e.message,1);}
-  S.request=Object.assign({},r,upd);toast("Payment code sent to the admin ✔");
+  S.request=Object.assign({},r,upd);toast("Payment code sent to the admin ✔");if(S.reqSelfRef){S.reqSelfRef.off();S.reqSelfRef=null;}
   if(S.role==="expired")expiredScreen();else staffHome();
 }
+/* after the admin approves, the teacher's passkey(s) unlock automatically */
+function newKeys(t){const have=Object.values((t&&t.subjects)||{}),r=S.request||{};return r.status==="approved"&&Object.keys(r.keys||{}).some(k=>!have.includes(k));}
+async function autoUnlock(){
+  const keys=Object.keys((S.request&&S.request.keys)||{});if(!keys.length)return false;
+  const upd={};
+  for(const code of keys){let k=null;try{k=await get("passkeys/"+code);}catch(e){}
+    if(k&&k.uid===S.user.uid)Object.keys(k.subjects||{}).forEach(s=>upd[s]=code);}
+  if(!Object.keys(upd).length)return false;
+  try{await db.ref(`teachers/${S.user.uid}/subjects`).update(upd);}catch(e){return false;}
+  S.teacher=await get("teachers/"+S.user.uid);
+  toast("✅ Payment confirmed. Unlocked: "+Object.keys(upd).map(s=>subj(s).name).join(", "));staffHome();return true;
+}
 function passkeyScreen(){
+  if(S.request&&S.request.keys&&!S.autoTried){S.autoTried=true;render(`<div class="card"><h2>✅ Approved</h2><p>Opening your learning areas…</p></div>`);autoUnlock().then(ok=>{if(!ok)passkeyScreen();});return;}
   render(`<div class="card"><h2>Welcome, ${esc(S.teacher.name)}</h2><p>Your registration has been approved for <b>${esc(schoolName(S.teacher.school))}</b>.</p>
-  ${S.request&&S.request.auto&&S.request.keys?`<div class="alert green">✅ Payment received. Your passkey is filled in below – tap Unlock.</div>`:""}
-  <label>Enter the passkey the admin sent you<input id="pk" autocapitalize="characters" placeholder="e.g. MAT-K7QP-2XHD" value="${esc(S.request&&S.request.auto&&S.request.keys?Object.keys(S.request.keys)[0]:"")}"></label>
+  ${S.request&&S.request.keys?`<div class="alert green">✅ Payment confirmed. Your passkey is filled in below – tap Unlock.</div>`:""}
+  <label>Enter the passkey the admin sent you<input id="pk" autocapitalize="characters" placeholder="e.g. MAT-K7QP-2XHD" value="${esc(S.request&&S.request.keys?Object.keys(S.request.keys)[0]:"")}"></label>
   <button onclick="redeemKey()">Unlock my learning area</button></div>`);
 }
 async function redeemKey(){
@@ -680,7 +715,7 @@ async function requestMore(){
 }
 
 /* ---------- Admin: new-request alerts ---------- */
-function watchPays(){db.ref("payReqs").on("value",snap=>{S.payCount=Object.values(snap.val()||{}).filter(r=>r.status==="pending").length;paintReq();});}
+function watchPays(){db.ref("payReqs").on("value",snap=>{S.payCount=Object.values(snap.val()||{}).filter(r=>r.status==="pending"&&!r.school).length;paintReq();});}
 function watchRequests(){watchPays();
   let first=true;S.reqRef=db.ref("teacherRequests");
   S.reqRef.on("value",snap=>{
@@ -915,15 +950,25 @@ async function doTeacherReset(){
 }
 
 /* ---------- Requests tab (admin) ---------- */
+/* admin: finds M-Pesa codes already used by someone else */
+async function loadUsedCodes(){
+  const U={},add=(c,uid,who)=>{c=String(c||"").toUpperCase();if(!c)return;(U[c]=U[c]||[]).push({uid,who});};
+  const [tr,te,pr,ac]=await Promise.all(["teacherRequests","teachers","payReqs","access"].map(p=>get(p).catch(()=>null)));
+  Object.entries(tr||{}).forEach(([u,r])=>add(r.mpesaCode,u,r.name));Object.entries(te||{}).forEach(([u,t])=>add(t.lastMpesa,u,t.name));
+  Object.entries(pr||{}).forEach(([u,r])=>add(r.mpesa,u,r.name));Object.entries(ac||{}).forEach(([u,a])=>add(a.last,u,a.name));Object.entries(S.schools||{}).forEach(([id,x])=>add(x.lastMpesa,x.admin,x.name));
+  S.usedCodes=U;
+}
+function dupWarn(code,uid){const L=((S.usedCodes||{})[String(code||"").toUpperCase()]||[]).filter(x=>x.uid!==uid);
+  return L.length?`<div class="alert red">⚠️ This M-Pesa code was already used by <b>${esc([...new Set(L.map(x=>x.who||"someone"))].join(", "))}</b>. Check carefully before confirming.</div>`:"";}
 async function tabRequests(){
   const T=tabEl();T.innerHTML="<div class='card'>Loading…</div>";
-  await loadSchools();
+  await loadSchools();await loadUsedCodes();
   const all=list(await get("teacherRequests")),pend=all.filter(r=>r.status==="pending").sort((a,b)=>b.ts-a.ts);
   const done=all.filter(r=>r.status==="approved"&&r.keys).sort((a,b)=>(b.approvedAt||0)-(a.approvedAt||0)).slice(0,20);
   T.innerHTML=(pend.length?pend.map(r=>{const u=r.id;if(r.kind==="renew")return renewCard(r);const match=r.schoolId||(sortedSchools().find(([id,s])=>s.name.toLowerCase()===String(r.schoolText).toLowerCase())||[""])[0];
     return `<div class="card unans"><b>${esc(r.name)}</b> ${r.kind==="more"?"<small>(asking for more learning areas)</small>":""}
     <p class="muted">📞 ${esc(r.phone)} · username: ${esc(r.username)} · Grades ${esc(String(r.grades||"").split(",").join(", "))} · ${fmt(r.ts)}</p>
-    ${feeOn()&&r.kind!=="more"?(r.mpesaCode?`<div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesaCode)}</b> – check that you received KSh ${TEACHER_FEE} with this code in your M-Pesa SMS before approving.</div>`:`<div class="alert red">No M-Pesa code given.</div>`):""}
+    ${feeOn()&&r.kind!=="more"?(r.mpesaCode?`<div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesaCode)}</b> – check that you received KSh ${TEACHER_FEE} with this code in your M-Pesa SMS before approving.</div>${dupWarn(r.mpesaCode,u)}`:schoolActive(r.schoolId)?`<div class="alert green">✅ ${esc(schoolName(r.schoolId))} has paid for the whole school – no teacher fee. Their school admin can also approve this.</div>`:`<div class="alert red">No M-Pesa code given.</div>`):""}
     <p>School written: <b>${esc(r.schoolText)}</b></p>
     <label>Approve for school<select id="rs_${u}" onchange="document.getElementById('rsw_${u}').style.display=this.value==='__new'?'block':'none'">${sortedSchools().map(([id,s])=>`<option value="${id}" ${id===match?"selected":""}>${esc(s.name)}</option>`).join("")}<option value="__new" ${match?"":"selected"}>➕ Add as a new school</option></select></label>
     <div id="rsw_${u}" style="display:${match?"none":"block"}"><label>New school name<input id="rsn_${u}" value="${esc(r.schoolText)}"></label></div>
@@ -938,7 +983,7 @@ async function tabRequests(){
 function renewCard(r){
   return `<div class="card unans"><b>${esc(r.name)}</b> <small>(renewal payment)</small>
   <p class="muted">📞 ${esc(r.phone)} · ${esc(r.schoolText||"")} · ${fmt(r.ts)}</p>
-  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesaCode||"none")}</b> – check that you received KSh ${TEACHER_FEE} with this code before confirming.</div>
+  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesaCode||"none")}</b> – check that you received KSh ${TEACHER_FEE} with this code before confirming.</div>${dupWarn(r.mpesaCode,r.id)}
   <button onclick="confirmRenewal('${r.id}')">Payment received – extend ${ACCESS_DAYS} days</button><button class="danger" onclick="rejectRenewal('${r.id}')">Payment not found</button></div>`;
 }
 async function extendTeacher(uid,code){
@@ -981,13 +1026,13 @@ async function approveReq(uid){
     else Object.keys(subs).forEach(s=>{keys[genCode(subj(s).code)]={[s]:true};});
     const upd={},now=Date.now();
     Object.assign(upd,{[`teachers/${uid}/name`]:r.name,[`teachers/${uid}/phone`]:r.phone,[`teachers/${uid}/username`]:r.username,[`teachers/${uid}/school`]:schoolId,[`teachers/${uid}/grades`]:r.grades||"",[`teachers/${uid}/active`]:true,[`teachers/${uid}/approvedAt`]:now,
-      [`teacherRequests/${uid}/status`]:"approved",[`teacherRequests/${uid}/schoolId`]:schoolId,[`teacherRequests/${uid}/approvedAt`]:now,[`teacherRequests/${uid}/keys`]:null});
+      [`teacherRequests/${uid}/status`]:"approved",[`teacherRequests/${uid}/schoolId`]:schoolId,[`teacherRequests/${uid}/approvedAt`]:now});
     if(feeOn()&&r.kind!=="more"){if(ACCESS_DAYS)upd[`teachers/${uid}/paidUntil`]=now+ACCESS_DAYS*864e5;if(r.mpesaCode)upd[`teachers/${uid}/lastMpesa`]=r.mpesaCode;}
     for(const [code,sb] of Object.entries(keys)){upd[`passkeys/${code}`]={uid,subjects:sb,teacher:r.name,created:now};}
-    await db.ref().update(upd);
     const keyList={};for(const [code,sb] of Object.entries(keys))keyList[code]=Object.keys(sb).join(",");
-    await db.ref(`teacherRequests/${uid}/keys`).set(keyList);
-    toast("Approved ✔ Now send the passkey by SMS");
+    upd[`teacherRequests/${uid}/keys`]=keyList;
+    await db.ref().update(upd);
+    toast("Approved ✔ The teacher's passkey opens by itself when they log in");
     tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} approved for ${esc(schoolName(schoolId))}. Send the passkey:</div>`+keysCard(uid,Object.assign({},r,{schoolId,keys:keyList}))+`<button class="ghost" onclick="staffHome('requests')">Back to requests</button>`;
   }catch(e){toast("Could not approve: "+e.message,1);}
 }
@@ -1222,9 +1267,21 @@ async function loadAtt(){
 }
 
 /* ---------- Teachers & schools tab (admin) ---------- */
+async function paidSchoolsHtml(){
+  const paid=sortedSchools().filter(([id,x])=>x.paidUntil);if(!paid.length)return"";
+  const staff=list(await get("schoolStaff").catch(()=>null));
+  return `<div class="card"><h3>🏫 Schools that paid for everyone</h3>${paid.map(([id,x])=>{const mine=staff.filter(p=>p.school===id);
+    return `<div class="q"><b>${esc(x.name)}</b> · ${+x.paidUntil>Date.now()?`<span class="ok">active until ${fmtDate(+x.paidUntil)}</span>`:`<span class="bad">ended ${fmtDate(+x.paidUntil)}</span>`}<br><small>School admin: ${esc(x.adminName||"none")}</small>
+    ${mine.length?`<br><select id="sad_${id}">${mine.map(p=>`<option value="${p.id}" ${p.id===x.admin?"selected":""}>${esc(p.name)} (${esc((STAFF_ROLES[p.role]||{}).n||"")})</option>`).join("")}</select><button class="ghost" onclick="setSchoolAdmin('${id}')">Make school admin</button>`:""}</div>`;}).join("")}</div>`;
+}
+async function setSchoolAdmin(sc){
+  const e=document.getElementById("sad_"+sc),uid=e?e.value:"";if(!uid)return;
+  const p=await get("schoolStaff/"+uid).catch(()=>null);
+  try{await db.ref("schools/"+sc).update({admin:uid,adminName:(p&&p.name)||""});toast("School admin changed ✔");tabTeachers();}catch(err){toast(err.message,1);}
+}
 async function tabTeachers(){
   const T=tabEl();T.innerHTML="<div class='card'>Loading…</div>";
-  await loadSchools();
+  await loadSchools();setTimeout(async()=>{const h=await paidSchoolsHtml().catch(()=>"");if(h&&tabEl())tabEl().insertAdjacentHTML("afterbegin",h);},0);
   const teachers=list(await get("teachers"));
   const ct=(await get("classTeachers").catch(()=>null))||{};
   const keysOf=t=>uniq(classKeys(t.school).concat(GRADES));
@@ -1335,46 +1392,100 @@ function payInfo(kind,when){const fee=kind==="parent"?PARENT_FEE:kind==="staff"?
 function feeFor(kind){return kind==="parent"?PARENT_FEE:STAFF_FEE;}
 function accessOk(a){return !!(a&&+a.until>Date.now());}
 /* shows the pay screen if needed; returns true when access is paid */
+async function payerSchools(kind,dbx){
+  const g=async p=>{const s=await dbx.ref(p).once("value");return s.val();};
+  let scs=[];
+  if(kind==="staff"&&S.staff)scs=[S.staff.school];
+  else if(kind==="parent"){const links=(await g("parentLinks/"+dbx.app.auth().currentUser.uid).catch(()=>null))||{};
+    for(const code of Object.values(links)){const pc=await g("parentCodes/"+code).catch(()=>null);if(pc&&pc.school)scs.push(pc.school);}}
+  const out=[];for(const sc of uniq(scs)){const x=(await g("schools/"+sc).catch(()=>null))||{};if(+x.paidUntil>Date.now())out.push({sc,name:x.name||"",until:+x.paidUntil,mode:x.parentMode||"free",fee:+x.parentFee||PARENT_FEE,payTo:x.parentPayTo||""});}
+  return out;
+}
 async function needPay(kind,dbx,uid,name,back){
   if(!feeFor(kind))return false;
+  let sp=null;
+  if(kind==="parent"||kind==="staff"){const L=await payerSchools(kind,dbx).catch(()=>[]),free=L.filter(x=>kind==="staff"||x.mode!=="pay");
+    if(free.length){S.access={until:Math.max(...free.map(x=>x.until)),bySchool:true};return false;}
+    if(kind==="parent")sp=L.find(x=>x.mode==="pay")||null;}
   const g=async p=>{const s=await dbx.ref(p).once("value");return s.val();};
   const a=await g("access/"+uid).catch(()=>null);
   if(accessOk(a)){S.access=a;return false;}
   const r=await g("payReqs/"+uid).catch(()=>null);
-  S.payCtx={kind,dbx,uid,name,back};
+  S.payCtx={kind,dbx,uid,name,back,sp};
+  const fee=sp?sp.fee:feeFor(kind),payTo=sp?(sp.payTo||"the school's M-Pesa number"):(MPESA_PAY_TO||"the M-Pesa number the admin gives you");
   render(`<div class="card"><h2>${a?"Your access has ended":"Pay to continue"}</h2>
   ${a?`<p class="muted">Paid access ended on ${fmtDate(+a.until)}.</p>`:""}
   ${stkOn()?stkBox(kind,(a&&a.phone)||(r&&r.phone)||"",back.replace(/\(\)$/,"")):""}
   ${stkOn()?`<details><summary class="muted">Paid another way? Send the M-Pesa code to the admin</summary>`:""}
-  <div class="alert amber">💰 Pay <b>KSh ${feeFor(kind)}</b> by M-Pesa to <b>${esc(MPESA_PAY_TO||"the M-Pesa number the admin gives you")}</b> for ${daysFor(kind)} days${kind==="trader"?" (two months)":" (one term)"}. Then type the M-Pesa code from your SMS (e.g. SLK4H2XY9Q).</div>
+  ${sp?`<p>🏫 <b>${esc(sp.name)}</b> collects the JOW parent fee itself. Your payment goes to the school and the school confirms it.</p>`:""}
+  <div class="alert amber">💰 Pay <b>KSh ${fee}</b> by M-Pesa to <b>${esc(payTo)}</b> for ${daysFor(kind)} days${kind==="trader"?" (two months)":" (one term)"}. Then type the M-Pesa code from your SMS (e.g. SLK4H2XY9Q).</div>
   ${r&&r.status==="pending"?`<div class="alert green">✅ Your payment code <b>${esc(r.mpesa)}</b> was sent on ${fmt(r.ts)}. The admin will confirm it soon. Check again later.</div><button onclick="${back}">Check again</button>`:
    `${r&&r.status==="rejected"?`<div class="alert red">The admin could not find payment code ${esc(r.mpesa)}. Check the code and send it again.</div>`:""}
    <label>Your phone number<input id="payph" type="tel" maxlength="15" placeholder="07XXXXXXXX" value="${esc((r&&r.phone)||"")}"></label>
-   <label>M-Pesa confirmation code<input id="paymc" autocapitalize="characters" maxlength="12" placeholder="e.g. SLK4H2XY9Q"></label>
+   <label>M-Pesa SMS or code<textarea id="paymc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
    <button onclick="sendPay()">Send payment code</button>`}
   ${stkOn()?"</details>":""}
+  ${kind==="staff"&&!(r&&r.status==="pending")?`<details><summary><b>🏫 Or pay once for the whole school</b></summary>${schoolPlanBox()}</details>`:""}
   ${ADMIN_PHONE?`<p class="muted">Questions? SMS the admin on ${esc(ADMIN_PHONE)}.</p>`:""}</div>`);
+  if(S.payWatch){S.payWatch();S.payWatch=null;}
+  if(r&&r.status==="pending"){const ref=dbx.ref("access/"+uid),h=ref.on("value",snap=>{if(!accessOk(snap.val()))return;off();toast("✅ Payment confirmed");setTimeout(()=>new Function(back)(),900);},()=>{});
+    const sref=kind==="staff"&&S.staff?dbx.ref(`schools/${S.staff.school}/paidUntil`):null,sh=sref?sref.on("value",snap=>{if(!(+snap.val()>Date.now()))return;off();toast("✅ School payment confirmed");setTimeout(()=>location.reload(),900);},()=>{}):null;
+    const off=()=>{ref.off("value",h);if(sref)sref.off("value",sh);S.payWatch=null;};S.payWatch=off;}
   return true;
 }
 async function sendPay(){
   const c=S.payCtx,mpesa=readCode("paymc"),phone=val("payph");
   if(!/^[0-9+ ]{9,15}$/.test(phone))return toast("Enter your phone number",1);
   if(!codeOk(mpesa))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
-  try{await c.dbx.ref("payReqs/"+c.uid).set({kind:c.kind,name:c.name||"",phone,mpesa,amount:feeFor(c.kind),status:"pending",ts:Date.now()});toast("Sent ✔ The admin will confirm your payment");
-    if(ADMIN_PHONE)setTimeout(()=>{if(confirm("Also send the admin an SMS about your payment?"))location.href=smsHref(ADMIN_PHONE,`JOW: I have paid KSh ${feeFor(c.kind)} (${kindName(c.kind)} access). Name: ${c.name}. M-Pesa code: ${mpesa}.`);},300);
+  const fee=c.sp?c.sp.fee:feeFor(c.kind);if(amtLow("paymc",fee))return;
+  try{await c.dbx.ref("payReqs/"+c.uid).set({kind:c.kind,name:c.name||"",phone,mpesa,amount:fee,status:"pending",ts:Date.now(),...(c.sp?{school:c.sp.sc}:{})});toast("Sent ✔ The admin will confirm your payment");
+    if(ADMIN_PHONE&&!c.sp)setTimeout(()=>{if(confirm("Also send the admin an SMS about your payment?"))location.href=smsHref(ADMIN_PHONE,`JOW: I have paid KSh ${feeFor(c.kind)} (${kindName(c.kind)} access). Name: ${c.name}. M-Pesa code: ${mpesa}.`);},300);
     needPay(c.kind,c.dbx,c.uid,c.name,c.back);}
+  catch(e){toast("Could not send: "+e.message,1);}
+}
+/* ---- whole-school payment: box, send ---- */
+function schoolPlanBox(){
+  const st=S.staff||{},sc=st.school,until=schoolUntil(sc);
+  return `<div class="card" style="border:2px solid #1F5C3A"><h3>🏫 JOW for the whole school</h3>
+  <p>One payment makes JOW <b>free for all teachers and school staff</b> of ${esc(schoolName(sc))}. For parents, the school chooses: <b>free</b>, or <b>parents pay the school</b>. The person who pays becomes the <b>school admin</b>: approves teachers, gives staff codes and sets classes, streams and class teachers.</p>
+  ${until>Date.now()?`<div class="alert green">✅ Paid until ${fmtDate(until)}. Paying again adds time.</div>`:""}
+  <div class="chk">${SCHOOL_PLANS.map((p,i)=>{const save=SCHOOL_PLANS[0].price*p.terms-p.price;return `<label><input type="radio" name="splan" value="${i}" ${i===0?"checked":""}> ${planName(p.terms)} – <b>KSh ${p.price.toLocaleString()}</b>${save>0?` <small class="ok">(save KSh ${save.toLocaleString()})</small>`:""}</label>`;}).join("")}</div>
+  <p class="muted">Pay by M-Pesa to <b>${esc(MPESA_PAY_TO||"the admin")}</b>, then paste the M-Pesa SMS below.</p>
+  <label>Your phone number<input id="spph" type="tel" maxlength="15" placeholder="07XXXXXXXX"></label>
+  <label>M-Pesa SMS or code<textarea id="spmc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
+  <button onclick="sendSchoolPay()">Send school payment</button></div>`;
+}
+async function sendSchoolPay(){
+  const st=S.staff;if(!st)return;
+  const i=+((document.querySelector('input[name="splan"]:checked')||{}).value||0),plan=SCHOOL_PLANS[i];
+  const phone=val("spph"),mpesa=readCode("spmc");
+  if(!/^[0-9+ ]{9,15}$/.test(phone))return toast("Enter your phone number",1);
+  if(!codeOk(mpesa))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
+  if(amtLow("spmc",plan.price))return;
+  try{await db.ref("payReqs/"+S.user.uid).set({kind:"school",name:st.name+" ("+STAFF_ROLES[st.role].n+", "+schoolName(st.school)+")",phone,mpesa,amount:plan.price,terms:plan.terms,school:st.school,status:"pending",ts:Date.now()});
+    toast("Sent ✔ The admin will confirm the school payment");
+    if(ADMIN_PHONE)setTimeout(()=>{if(confirm("Also send the admin an SMS about the school payment?"))location.href=smsHref(ADMIN_PHONE,`JOW: ${schoolName(st.school)} has paid KSh ${plan.price} for ${planName(plan.terms)}. M-Pesa code: ${mpesa}. Paid by ${st.name}.`);},300);
+    S.schoolPayPending=true;schoolStaffHome();}
   catch(e){toast("Could not send: "+e.message,1);}
 }
 /* admin: confirm parent / staff payments */
 async function payReqsHtml(){
-  const all=list(await get("payReqs").catch(()=>null)).filter(r=>r.status==="pending").sort((a,b)=>b.ts-a.ts);
+  const all=list(await get("payReqs").catch(()=>null)).filter(r=>r.status==="pending"&&!r.school).sort((a,b)=>b.ts-a.ts);
   if(!all.length)return"";
   return `<h3 class="sec">Parent, school staff & trader payments (${all.length})</h3>`+all.map(r=>`<div class="card unans"><b>${esc(r.name||"")}</b> <small>(${kindName(r.kind)})</small><p class="muted">📞 ${esc(r.phone)} · ${fmt(r.ts)}</p>
-  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesa)}</b> – check that you received KSh ${esc(r.amount)} with this code.</div>
-  <button onclick="confirmPay('${r.id}')">Payment received – give ${daysFor(r.kind)} days</button><button class="danger" onclick="rejectPay('${r.id}')">Not found</button></div>`).join("");
+  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesa)}</b> – check that you received KSh ${esc(r.amount)} with this code.</div>${dupWarn(r.mpesa,r.id)}
+  <button onclick="confirmPay('${r.id}')">${r.kind==="school"?`Payment received – activate the school for ${esc(planName(+r.terms||1))}`:`Payment received – give ${daysFor(r.kind)} days`}</button><button class="danger" onclick="rejectPay('${r.id}')">Not found</button></div>`).join("");
+}
+async function confirmSchoolPay(uid,r){
+  const st=await get("schoolStaff/"+uid).catch(()=>null),sc=(st&&st.school)||r.school;if(!sc)return toast("School not found",1);
+  const s=(await get("schools/"+sc))||{},until=Math.max(Date.now(),+s.paidUntil||0)+(+r.terms||1)*daysFor("parent")*864e5;
+  await db.ref().update({[`schools/${sc}/paidUntil`]:until,[`schools/${sc}/admin`]:uid,[`schools/${sc}/adminName`]:(st&&st.name)||r.name||"",[`schools/${sc}/lastMpesa`]:r.mpesa,[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now()});
+  await loadSchools();toast("School active until "+fmtDate(until)+" ✔");
+  const msg=`JOW: payment ${r.mpesa} for ${schoolName(sc)} is confirmed. JOW is free for all your teachers, parents and staff until ${fmtDate(until)}. You are the school admin: log in and open the "School admin" tab. ${siteLink()}`;
+  tabEl().innerHTML=`<div class="alert green">✅ ${esc(schoolName(sc))} is active until ${fmtDate(until)}. ${esc((st&&st.name)||"")} is the school admin.</div><div class="card"><a href="${smsHref(r.phone,msg)}"><button>📩 Tell them by SMS</button></a><button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
 }
 async function confirmPay(uid){
-  try{const r=await get("payReqs/"+uid),a=await get("access/"+uid),from=Math.max(Date.now(),+(a&&a.until)||0),until=from+daysFor(r.kind)*864e5;
+  try{const r0=await get("payReqs/"+uid);if(r0&&r0.kind==="school")return await confirmSchoolPay(uid,r0);const r=await get("payReqs/"+uid),a=await get("access/"+uid),from=Math.max(Date.now(),+(a&&a.until)||0),until=from+daysFor(r.kind)*864e5;
     let old=null;if(r.kind==="trader")old=(await get("traderKeys/"+uid).catch(()=>null))||(a&&a.tkey)||null;
     const tkey=r.kind==="trader"?(old||genCode("TRD")):null;
     if(r.kind==="trader")return confirmTraderPay(uid,r,until,tkey,!old);
@@ -1386,6 +1497,7 @@ async function confirmPay(uid){
 async function confirmTraderPay(uid,r,until,tkey,isNew){
   if(S.role!=="admin")return toast("Only the admin can create trader passkeys",1);
   try{await db.ref().update({[`traderKeys/${uid}`]:tkey,[`access/${uid}`]:{until,kind:"trader",name:r.name||"",phone:r.phone||"",last:r.mpesa,tkh:await tkHash(uid,tkey)},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),[`traderPaid/${uid}`]:until});
+    await db.ref(`traders/${uid}/key`).set(tkey).catch(()=>{}); /* the trader's shop then opens without typing the passkey */
     toast("Trader confirmed until "+fmtDate(until)+" ✔");
     const msg=`Hello ${r.name}, your JOW Learning Services payment ${r.mpesa} is confirmed. Your trader passkey is: ${tkey}\nLog in at ${siteLink()} with your phone number and password, then type this passkey. Your items are listed until ${fmtDate(until)}.`;
     tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} is listed until ${fmtDate(until)}.</div><div class="card"><p>Trader passkey${isNew?"":" (same as before)"}:</p><p style="font-size:1.4em;letter-spacing:2px"><b>${esc(tkey)}</b></p>
@@ -1476,13 +1588,114 @@ async function verifyStaff(key){
 }
 async function stopStaffCode(code){if(!confirm("Stop this person's access? They will no longer be able to log in."))return;await db.ref("staffCodes/"+code).remove();tabTeachers();}
 async function schoolStaffHome(){
-  const st=S.staff;
+  const st=S.staff;await loadSchools().catch(()=>{});
   if(await needPay("staff",db,S.user.uid,st.name+" ("+STAFF_ROLES[st.role].n+", "+schoolName(st.school)+")","schoolStaffHome()"))return;
-  render(`<div class="card"><h2>${esc(st.name)}</h2><p class="muted">${esc(STAFF_ROLES[st.role].n)} · ${esc(schoolName(st.school))}${S.access&&STAFF_FEE?` · ✅ paid until ${fmtDate(+S.access.until)}`:""}</p>${bellButton()}<button class="ghost" onclick="leadGuide('schoolStaffHome()')">🏅 Leadership and management skills</button><button class="ghost" onclick="staffDuties('schoolStaffHome()')">👔 Roles of school staff</button><button class="ghost" onclick="moeGuide('staff','schoolStaffHome()')">📜 What the Ministry requires of school management</button><button class="ghost" onclick="rulesHub('schoolStaffHome()')">📏 School rules${rulesCanEdit()?" – post / edit":""}</button><div id="saBox"></div>
+  render(`<div class="card"><h2>${esc(st.name)}</h2><p class="muted">${esc(STAFF_ROLES[st.role].n)} · ${esc(schoolName(st.school))}${S.access&&S.access.bySchool?` · ✅ school paid until ${fmtDate(+S.access.until)}${isSchoolAdmin()?" · 🏫 you are the school admin":""}`:S.access&&STAFF_FEE?` · ✅ paid until ${fmtDate(+S.access.until)}`:""}</p>${bellButton()}<button class="ghost" onclick="leadGuide('schoolStaffHome()')">🏅 Leadership and management skills</button><button class="ghost" onclick="staffDuties('schoolStaffHome()')">👔 Roles of school staff</button><button class="ghost" onclick="moeGuide('staff','schoolStaffHome()')">📜 What the Ministry requires of school management</button><button class="ghost" onclick="rulesHub('schoolStaffHome()')">📏 School rules${rulesCanEdit()?" – post / edit":""}</button><div id="saBox"></div>
   <details><summary class="muted">Change my password</summary><input id="newpc" type="password" placeholder="New password (6+ characters)"><button class="ghost" onclick="changePass()">Save password</button></details></div>
-  ${(()=>{const T=(st.role!=="bursar"?[["school","Whole school"]]:[]).concat([["ld","Learner data"]],st.role!=="bursar"?[["booklet","Booklets"]]:[],[["notices","📢 Messages"],["pmsgs",`💬 Parent messages<span id="bdg_off"></span>`],["market",`🛒 Market<span class="bdg_mk"></span>`]]);if(!S.stab&&st.role!=="bursar")S.stab="school";if(!T.find(x=>x[0]===S.stab))S.stab="ld";return `<div class="tabs">${T.map(([k,n])=>`<button class="${S.stab===k?"on":""}" onclick="S.stab='${k}';schoolStaffHome()">${n}</button>`).join("")}</div>`;})()}<div id="tab"></div>`);
-  if(S.stab==="booklet")tabBooklets();else if(S.stab==="notices")tabNotices();else if(S.stab==="market")tabMarket();else if(S.stab==="pmsgs")tabParentMsgs();else if(S.stab==="school")tabSchool();else tabLearnerData();
+  ${(()=>{const T=(isSchoolAdmin()?[["sadmin","🏫 School admin"]]:[]).concat(st.role!=="bursar"?[["school","Whole school"]]:[]).concat([["ld","Learner data"]],st.role!=="bursar"?[["booklet","Booklets"]]:[],[["notices","📢 Messages"],["pmsgs",`💬 Parent messages<span id="bdg_off"></span>`],["market",`🛒 Market<span class="bdg_mk"></span>`]]);if(!S.stab&&st.role!=="bursar")S.stab="school";if(!T.find(x=>x[0]===S.stab))S.stab="ld";return `<div class="tabs">${T.map(([k,n])=>`<button class="${S.stab===k?"on":""}" onclick="S.stab='${k}';schoolStaffHome()">${n}</button>`).join("")}</div>`;})()}<div id="tab"></div>`);
+  if(S.stab==="sadmin")tabSchoolAdmin();else if(S.stab==="booklet")tabBooklets();else if(S.stab==="notices")tabNotices();else if(S.stab==="market")tabMarket();else if(S.stab==="pmsgs")tabParentMsgs();else if(S.stab==="school")tabSchool();else tabLearnerData();
   startStaffWatch();startOfficeWatch();paintBadges3();saCard();
+  schoolPayNote();
+}
+async function schoolPayNote(){
+  const st=S.staff,sc=st.school,box=document.getElementById("saBox");if(!box)return;
+  const r=await get("payReqs/"+S.user.uid).catch(()=>null);
+  let h="";
+  if(r&&r.kind==="school"&&r.status==="pending")h=`<div class="alert amber">⏳ School payment <b>${esc(r.mpesa)}</b> sent. The admin will confirm it soon.</div>`;
+  else if(schoolActive(sc)&&!isSchoolAdmin())h=`<div class="alert green">🏫 ${esc(schoolName(sc))} has paid: JOW is free for everyone until ${fmtDate(schoolUntil(sc))}. School admin: ${esc((S.schools[sc]||{}).adminName||"")}</div>`;
+  else if(!schoolActive(sc))h=`<details><summary><b>🏫 Make JOW free for the whole school</b></summary>${schoolPlanBox()}</details>`;
+  box.insertAdjacentHTML("beforebegin",h);
+  if(r&&r.kind==="school"&&r.status==="pending"&&!S.schoolWatch){S.schoolWatch=db.ref(`schools/${sc}/admin`);S.schoolWatch.on("value",snap=>{if(snap.val()===S.user.uid){S.schoolWatch.off();toast("✅ School payment confirmed – you are the school admin");setTimeout(()=>location.reload(),1200);}});}
+}
+
+/* ================= SCHOOL ADMIN (a paid school's own admin) ================= */
+async function saQuery(path,child,sc){const s=await db.ref(path).orderByChild(child).equalTo(sc).once("value");return list(s.val());}
+async function tabSchoolAdmin(){
+  const T=tabEl(),sc=S.staff.school;if(!isSchoolAdmin()){T.innerHTML="<div class='card'>Only the school admin can open this.</div>";return;}
+  T.innerHTML="<div class='card'>Loading…</div>";
+  try{
+    const [reqs,teachers,codes,ct,pays]=await Promise.all([saQuery("teacherRequests","schoolId",sc),saQuery("teachers","school",sc),saQuery("staffCodes","school",sc),get("classTeachers/"+sc).catch(()=>null),saQuery("payReqs","school",sc).catch(()=>[])]);
+    const X=S.schools[sc]||{},pmode=X.parentMode||"free",ppend=pays.filter(r=>r.status==="pending").sort((a,b)=>b.ts-a.ts);
+    const pend=reqs.filter(r=>r.status==="pending"&&r.kind!=="renew").sort((a,b)=>b.ts-a.ts);
+    const act=teachers.filter(t=>t.active).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    const tName=id=>(teachers.find(t=>t.id===id)||{}).name||"(removed)";
+    T.innerHTML=`<div class="card"><h3>🏫 ${esc(schoolName(sc))}</h3><p>JOW is free for everyone in your school until <b>${fmtDate(schoolUntil(sc))}</b>.</p><details><summary class="muted">Renew / pay for more terms</summary>${schoolPlanBox()}</details></div>
+    <div class="card"><h3>👪 Parents</h3><p>Choose how parents use JOW:</p>
+      <button class="${pmode==="free"?"":"ghost"}" onclick="saParentMode('free')">${pmode==="free"?"✅ ":""}Free for parents</button>
+      <button class="${pmode==="pay"?"":"ghost"}" onclick="saParentMode('pay')">${pmode==="pay"?"✅ ":""}Parents pay the school</button>
+      ${pmode==="pay"?`<p class="muted">Parents pay to the school's M-Pesa and you confirm below. The money is the school's.</p>
+      <label>Fee per parent per term (KSh)<input id="spf" type="number" min="0" max="5000" value="${esc(String(+X.parentFee||PARENT_FEE))}"></label>
+      <label>School M-Pesa number / Till / Paybill (as parents should see it)<input id="spt" maxlength="40" value="${esc(X.parentPayTo||"")}" placeholder="e.g. Till 123456 or 0712345678"></label>
+      <button class="ghost" onclick="saParentSave()">Save fee and number</button>`:""}</div>
+    ${pmode==="pay"||ppend.length?`<h3 class="sec">Parent payments to confirm (${ppend.length})</h3>${ppend.length?ppend.map(r=>`<div class="card unans"><b>${esc(r.name||"")}</b><p class="muted">📞 ${esc(r.phone)} · ${fmt(r.ts)}</p>
+      <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesa)}</b> – check the school received KSh ${esc(r.amount)} with this code.</div>
+      <button onclick="saConfirmParent('${r.id}')">Payment received – give ${daysFor("parent")} days</button><button class="danger" onclick="saRejectParent('${r.id}')">Not found</button></div>`).join(""):"<div class='card'>No parent payment waiting. 👍</div>"}`:""}
+    <h3 class="sec">Teacher registrations (${pend.length})</h3>${pend.length?pend.map(r=>`<div class="card unans"><b>${esc(r.name)}</b> ${r.kind==="more"?"<small>(asking for more learning areas)</small>":""}
+      <p class="muted">📞 ${esc(r.phone)} · username: ${esc(r.username)} · Grades ${esc(String(r.grades||"").split(",").join(", "))} · ${fmt(r.ts)}</p>
+      <label>Learning areas to give</label>${subjChecks("sa_"+r.id+"_",r.subjects)}
+      <button onclick="saApprove('${r.id}')">Approve</button><button class="danger" onclick="saReject('${r.id}')">Reject</button></div>`).join(""):"<div class='card'>No teacher waiting. 👍</div>"}
+    <h3 class="sec">Teachers (${act.length})</h3><div class="card">${teachers.length?teachers.sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(t=>`<div class="q"><b>${esc(t.name)}</b> ${t.active?"":"<small class='bad'>(access stopped)</small>"}<br><small class="muted">📞 ${esc(t.phone||"")} · ${esc(Object.keys(t.subjects||{}).map(k=>subj(k).name).join(", ")||"no learning areas yet")}</small><br>
+      ${t.active?`<button class="danger" onclick="saActive('${t.id}',false)">Stop access</button>`:`<button class="ghost" onclick="saActive('${t.id}',true)">Give access again</button>`}</div>`).join(""):"<p class='muted'>No teachers yet. Ask them to register and choose your school.</p>"}</div>
+    <h3 class="sec">School staff codes</h3><div class="card">${codes.map(c=>`<div class="q"><b>${esc(c.name)}</b> · ${esc((STAFF_ROLES[c.role]||{}).n||"")} <small class="muted">· ID …${esc(c.idEnd||"")} · ${c.claimed?"has logged in":"not yet logged in"}</small><br>
+      <a href="${smsHref(c.phone,staffMsg(c.id,c))}"><button class="ghost">📩 SMS login details</button></a>${c.id===S.staff.code?"<small class='muted'> (you)</small>":`<button class="danger" onclick="saStopCode('${c.id}')">Stop access</button>`}</div>`).join("")||"<p class='muted'>None yet.</p>"}
+      <details><summary><b>➕ Give a staff member access</b></summary>
+      <label>Role<select id="sar">${Object.entries(STAFF_ROLES).map(([k,v])=>`<option value="${k}">${esc(v.n)}</option>`).join("")}</select></label>
+      <label>Full name<input id="san" maxlength="60"></label><label>Phone<input id="sap" type="tel" maxlength="15" placeholder="07XXXXXXXX"></label>
+      <label>Their ID number<input id="sai" inputmode="numeric"></label><button onclick="saMakeCode()">Give access</button></details></div>
+    <h3 class="sec">Classes, streams and class teachers</h3><div class="card"><p>Streams: <b>${esc(streamsOf(sc).join(", ")||"one class per grade")}</b> <button class="ghost" onclick="saStreams()">Change streams</button></p>
+      ${classKeys(sc).map(k=>{const cur=Object.keys((ct||{})[k]||{}).filter(u=>ct[k][u]===true);return `<div class="q"><b>${esc(clsName(k))}</b> · ${cur.length?`<span class="ok">${esc(cur.map(tName).join(", "))}</span>`:`<span class="bad">no class teacher</span>`}<br>
+      ${act.length?`<select id="sact_${k}"><option value="">– none –</option>${act.map(t=>`<option value="${t.id}" ${cur[0]===t.id?"selected":""}>${esc(t.name)}</option>`).join("")}</select><button class="ghost" onclick="saClassTeacher('${k}')">Save</button>`:""}</div>`;}).join("")}</div>`;
+  }catch(e){T.innerHTML=`<div class="card bad">Could not load: ${esc(e.message)}. The admin must add the new database rules.</div>`;}
+}
+async function saApprove(uid){
+  const sc=S.staff.school,r=await get("teacherRequests/"+uid).catch(()=>null);if(!r||r.schoolId!==sc)return toast("Not found",1);
+  const subs=readChecks("sa_"+uid+"_");if(!Object.keys(subs).length)return toast("Tick at least one learning area",1);
+  const ids=Object.keys(subs),code=genCode(ids.length===1?subj(ids[0]).code:"JOW"),now=Date.now();
+  const upd={[`teachers/${uid}/name`]:r.name,[`teachers/${uid}/phone`]:r.phone,[`teachers/${uid}/username`]:r.username,[`teachers/${uid}/school`]:sc,[`teachers/${uid}/grades`]:r.grades||"",[`teachers/${uid}/active`]:true,[`teachers/${uid}/approvedAt`]:now,
+    [`teacherRequests/${uid}/status`]:"approved",[`teacherRequests/${uid}/approvedAt`]:now,[`teacherRequests/${uid}/keys`]:{[code]:ids.join(",")},[`passkeys/${code}`]:{uid,subjects:subs,teacher:r.name,created:now}};
+  if(r.kind!=="more")upd[`teachers/${uid}/paidUntil`]=now;
+  try{await db.ref().update(upd);toast("Approved ✔ Their learning areas open when they log in");tabSchoolAdmin();}catch(e){toast("Could not approve: "+e.message,1);}
+}
+async function saParentMode(m){
+  const sc=S.staff.school;if(m==="pay"&&!confirm("Parents will need to pay the school to use JOW. Continue?"))return;
+  try{await db.ref(`schools/${sc}/parentMode`).set(m);await loadSchools();toast(m==="pay"?"Parents now pay the school. Set the fee and M-Pesa number.":"JOW is now free for your parents ✔");tabSchoolAdmin();}catch(e){toast("Could not save: "+e.message,1);}
+}
+async function saParentSave(){
+  const sc=S.staff.school,fee=Math.round(+val("spf")),to=val("spt");
+  if(!(fee>=0&&fee<=5000))return toast("Fee must be between 0 and 5,000",1);if(!to)return toast("Type the school's M-Pesa number or Till",1);
+  try{await db.ref("schools/"+sc).update({parentFee:fee,parentPayTo:to});await loadSchools();toast("Saved ✔");tabSchoolAdmin();}catch(e){toast("Could not save: "+e.message,1);}
+}
+async function saConfirmParent(uid){
+  const sc=S.staff.school;
+  try{const r=await get("payReqs/"+uid);if(!r||r.school!==sc)return toast("Not found",1);
+    const a=await get("access/"+uid).catch(()=>null),until=Math.max(Date.now(),+(a&&a.until)||0)+daysFor("parent")*864e5;
+    await db.ref().update({[`access/${uid}`]:{until,kind:"parent",name:r.name||"",phone:r.phone||"",last:r.mpesa,school:sc},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now()});
+    toast("Parent can use JOW until "+fmtDate(until)+" ✔");tabSchoolAdmin();
+  }catch(e){toast("Could not confirm: "+e.message,1);}
+}
+async function saRejectParent(uid){if(!confirm("Mark this payment as not found?"))return;try{await db.ref(`payReqs/${uid}/status`).set("rejected");tabSchoolAdmin();}catch(e){toast(e.message,1);}}
+async function saReject(uid){if(!confirm("Reject this registration?"))return;try{await db.ref(`teacherRequests/${uid}/status`).set("rejected");tabSchoolAdmin();}catch(e){toast(e.message,1);}}
+async function saActive(uid,on){if(!on&&!confirm("Stop this teacher's access?"))return;try{await db.ref(`teachers/${uid}/active`).set(on);tabSchoolAdmin();}catch(e){toast(e.message,1);}}
+async function saMakeCode(){
+  const school=S.staff.school,role=val("sar"),name=val("san"),phone=val("sap"),idNo=cleanId(val("sai"));
+  if(!name)return toast("Type the name",1);if(idNo.length<6)return toast("Type their ID number",1);
+  if(!/^[0-9+ ]{9,15}$/.test(phone))return toast("Enter a valid phone number",1);
+  try{const code=await schoolCodeFor(school),key=await staffKey(code,idNo);
+    if(await get("staffCodes/"+key).catch(()=>null))return toast("This ID number already has access at this school",1);
+    const c={school,role,name,phone,idEnd:idNo.slice(-3),created:Date.now(),verified:true,verifiedAt:Date.now(),by:S.user.uid};
+    await db.ref("staffCodes/"+key).set(c);toast("Access given ✔");tabSchoolAdmin();
+    setTimeout(()=>{if(confirm("Send them the login details by SMS now?"))location.href=smsHref(phone,staffMsg(key,c));},300);
+  }catch(e){toast("Could not save: "+e.message,1);}
+}
+async function saStopCode(key){if(!confirm("Stop this person's access? They will no longer be able to log in."))return;try{await db.ref("staffCodes/"+key).remove();tabSchoolAdmin();}catch(e){toast(e.message,1);}}
+async function saStreams(){
+  const sc=S.staff.school,v=prompt("Streams, separated by commas (e.g. East, West). Leave empty for one class per grade.",streamsOf(sc).join(", "));if(v===null)return;
+  const clean=uniq(v.split(",").map(x=>x.trim().replace(/[^A-Za-z0-9 ]/g,"").slice(0,20)).filter(Boolean)).join(",");
+  try{await db.ref(`schools/${sc}/streams`).set(clean||null);await loadSchools();toast("Streams saved ✔");tabSchoolAdmin();}catch(e){toast(e.message,1);}
+}
+async function saClassTeacher(k){
+  const sc=S.staff.school,e=document.getElementById("sact_"+k),uid=e?e.value:"";
+  try{await db.ref(`classTeachers/${sc}/${k}`).set(uid?{[uid]:true}:null);toast(uid?"Class teacher saved ✔":"Removed");tabSchoolAdmin();}catch(err){toast("Could not save: "+err.message,1);}
 }
 /* who may do what */
 function ldSchool(){return S.role==="admin"?S.ld.sc:S.teacher.school;}
@@ -17213,7 +17426,7 @@ const MAX_ITEMS = 100;
 function feeFor(kind){return kind==="parent"?PARENT_FEE:kind==="trader"?TRADER_FEE:STAFF_FEE;}
 function stkAmount(kind){return kind==="parent"?PARENT_FEE:kind==="staff"?STAFF_FEE:kind==="trader"?TRADER_FEE:TEACHER_FEE;}
 function daysFor(kind){return kind==="trader"?TRADER_DAYS:(ACCESS_DAYS||120);}
-function kindName(k){return {parent:"parent",staff:"school staff",trader:"trader"}[k]||k;}
+function kindName(k){return {parent:"parent",staff:"school staff",trader:"trader",school:"whole school"}[k]||k;}
 function cleanPhone(v){let p=String(v||"").replace(/[^0-9]/g,"");if(p.startsWith("254"))p="0"+p.slice(3);if(/^[17]\d{8}$/.test(p))p="0"+p;return p;}
 function trEmail(phone){return "t"+phone+"@"+TRADER_DOMAIN;}
 
@@ -17262,7 +17475,7 @@ function traderRegister(){
   <label>What do you sell?<textarea id="trd" maxlength="300" placeholder="e.g. School uniforms, sweaters, shoes and bags for all schools"></textarea></label>
   <label>Choose a password (6+ characters)<input id="trpw2" type="password" autocomplete="new-password"></label>
   <div class="alert amber">💰 <b>Pay first:</b> send <b>KSh ${TRADER_FEE}</b> by M-Pesa to <b>${esc(MPESA_PAY_TO||"the admin")}</b> for ${TRADER_DAYS} days (two months). Then type the M-Pesa code from your SMS below.</div>
-  <label>M-Pesa confirmation code<input id="trmc" autocapitalize="characters" maxlength="12" placeholder="e.g. SLK4H2XY9Q"></label>
+  <label>M-Pesa SMS or code<textarea id="trmc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
   <label><input type="checkbox" id="trok"> I will sell genuine items at the prices I post, and I will be honest with schools and parents.</label>
   <button onclick="doTraderRegister()">Create account and send payment</button><button class="ghost" onclick="traderLogin()">← Back</button></div>`);
 }
@@ -17272,6 +17485,7 @@ async function doTraderRegister(){
   if(!/^0[17]\d{8}$/.test(phone))return toast("Enter a valid phone number, e.g. 0712345678",1);
   if(!loc)return toast("Type your location",1);if(pw.length<6)return toast("Password must be at least 6 characters",1);
   const mpesa=readCode("trmc");if(!codeOk(mpesa))return toast("Pay first, then type the 10-character M-Pesa code from your SMS",1);
+  if(amtLow("trmc",TRADER_FEE))return;
   if(!document.getElementById("trok").checked)return toast("Tick the honesty promise",1);
   S.traderSignup=true;
   try{
@@ -17581,7 +17795,7 @@ function startBuyerWatch(){
 function traderWaitHtml(mpesa,isNew){
   return `<div class="card"><h2>${isNew?"✅ Account created":"⏳ Payment being checked"}</h2>
   <div class="alert green">Your M-Pesa code <b>${esc(mpesa||"")}</b> has been sent to the admin.</div>
-  <p>You can log in <b>after the admin confirms your payment</b> of KSh ${TRADER_FEE}. ${isNew?`The admin will SMS you a <b>trader passkey</b>. Log in with your phone number and password, then type the passkey to open your shop. `:""}You will then be listed for ${TRADER_DAYS} days.</p>
+  <p>You can log in <b>after the admin confirms your payment</b> of KSh ${TRADER_FEE}. ${isNew?`As soon as the admin confirms, log in with your phone number and password and your shop opens. `:""}You will then be listed for ${TRADER_DAYS} days.</p>
   ${ADMIN_PHONE?`<a href="${smsHref(ADMIN_PHONE,`JOW Learning Services: I have paid KSh ${TRADER_FEE} as a trader. M-Pesa code: ${mpesa||""}. Please confirm.`)}"><button>📩 SMS the admin to confirm faster</button></a>`:""}
   <button class="ghost" onclick="traderLogin()">Go to trader login</button></div>`;
 }
@@ -17604,7 +17818,7 @@ async function traderGate(){
   ${r&&r.status==="rejected"?`<div class="alert red">The admin could not find M-Pesa code <b>${esc(r.mpesa)}</b>. Check the code and send it again.</div>`:""}
   <div class="alert amber">💰 Pay <b>KSh ${TRADER_FEE}</b> by M-Pesa to <b>${esc(MPESA_PAY_TO||"the admin")}</b> for ${TRADER_DAYS} days. Then type the M-Pesa code from your SMS.</div>
   <label>Your phone number<input id="payph" type="tel" inputmode="tel" maxlength="13" value="${esc((S.trader&&S.trader.phone)||"")}"></label>
-  <label>M-Pesa confirmation code<input id="paymc" autocapitalize="characters" maxlength="12" placeholder="e.g. SLK4H2XY9Q"></label>
+  <label>M-Pesa SMS or code<textarea id="paymc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
   <button onclick="traderSendPay()">Send payment code</button>
   <p class="muted">You will be logged out until the admin confirms your payment.</p>
   <button class="ghost" onclick="traderSignOut(null)">Log out</button></div>`);
@@ -17630,6 +17844,7 @@ async function traderSendPay(){
   const T=S.trader||{},mpesa=readCode("paymc"),phone=cleanPhone(val("payph"));
   if(!/^0[17]\d{8}$/.test(phone))return toast("Enter your phone number",1);
   if(!codeOk(mpesa))return toast("Type the 10-character M-Pesa code from your SMS",1);
+  if(amtLow("paymc",TRADER_FEE))return;
   try{await db.ref("payReqs/"+S.user.uid).set({kind:"trader",name:(T.biz||"")+" – "+(T.name||"")+" ("+(T.loc||"")+")",phone,mpesa,amount:TRADER_FEE,status:"pending",ts:Date.now()});
     traderSignOut(traderWaitHtml(mpesa,false));}
   catch(e){toast("Could not send: "+e.message,1);}
