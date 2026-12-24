@@ -2,7 +2,7 @@
 // Makes the app installable and quick to open.
 // It only stores files from your own site. Firebase (login, data, chats) is never cached.
 
-const CACHE = 'jow-v5';
+const CACHE = 'jow-v6';
 const CORE_FILES = [
   './',
   './index.html',

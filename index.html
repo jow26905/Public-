@@ -198,7 +198,7 @@ function showFatal(title,msg){
   document.getElementById("app").innerHTML=`<div class="card" style="border:2px solid #dc2626"><h2>${title}</h2><p>${msg}</p><button onclick="location.reload()">Try again</button></div>`;
 }
 window.addEventListener("error",e=>{const m=String(e.message);if(m.includes("__stop"))return;const where=e.lineno?" (line "+e.lineno+")":"";try{if(window.logEvent)logEvent("error",m+where);}catch(x){}if(/of null|of undefined/.test(m)&&/innerHTML|textContent|value|style/.test(m))return;showFatal("Something went wrong","Please send this message to the admin:<br><b>"+(m+where).replace(/</g,"&lt;")+"</b>");});
-window.addEventListener("unhandledrejection",e=>{const m=(e.reason&&(e.reason.code||e.reason.message))||String(e.reason);showFatal("Something went wrong","Please send this message to the admin:<br><b>"+String(m).replace(/</g,"&lt;")+"</b>");});
+window.addEventListener("unhandledrejection",e=>{const m=(e.reason&&(e.reason.code||e.reason.message))||String(e.reason);try{if(window.logEvent)logEvent("error","async: "+m);}catch(x){}if(/of null|of undefined/.test(m)&&/innerHTML|textContent|value|style/.test(m)){e.preventDefault();return;}showFatal("Something went wrong","Please send this message to the admin:<br><b>"+String(m).replace(/</g,"&lt;")+"</b>");});
 if(!/^https?:$/.test(location.protocol)){
   showFatal("Open this site from its web link","This page works only when it is opened from the internet (a link starting with <b>https://</b>), for example after uploading it to GitHub Pages. Opening the downloaded file directly on the phone will not work, because Firebase login needs a real web address.");
   throw new Error("__stop");
@@ -400,6 +400,8 @@ auth.onAuthStateChanged(async u=>{
     await loadSchools();
     if(u.isAnonymous||isLearnerEmail(u.email)){
       S.role="learner";S.learner=await get("learners/"+u.uid);
+      /* code made, but not saved on the learner record (weak internet): put it back so it shows */
+      if(S.learner&&!S.learner.code&&codeFromEmail(u.email))await saveMyCode(codeFromEmail(u.email));
       if(S.learner&&S.learner.schoolId){markAttendance();learnerHome();}else{S.learner=null;welcome();}
     }else if((u.email||"").toLowerCase()===ADMIN_EMAIL){
       S.role="admin";S.teacher={name:"Admin"};watchRequests();staffHome();
@@ -447,24 +449,45 @@ function newLCode(){const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",r=crypto.getRando
 async function pinHash(code,pin){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code+":"+pin));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");}
 function newSecret(){const a="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789",r=crypto.getRandomValues(new Uint32Array(24));return Array.from(r,x=>a[x%a.length]).join("");}
 async function setPinKey(code,pin,R){await db.ref("lkeys/"+code).set({[await pinHash(code,pin)]:R});}
+function codeFromEmail(e){const m=String(e||"").toLowerCase().match(/^lrn([a-z0-9]{6})@/);return m?"LRN-"+m[1].toUpperCase():"";}
+async function saveMyCode(code){
+  const u=auth.currentUser,L=S.learner;if(!u||!L)return code;L.code=code;
+  await db.ref("learners/"+u.uid+"/code").set(code).catch(()=>{});
+  if(L.schoolId)await db.ref(`roster/${L.schoolId}/${u.uid}/code`).set(code).catch(()=>{});
+  return code;
+}
 async function makeLearnerCode(pin){
   const u=auth.currentUser,L=S.learner;if(!u||!L)throw new Error("Not signed in");
+  /* This account already has a code (an earlier try stopped half way, e.g. weak internet): finish that code instead of starting a new one */
+  const had=codeFromEmail(u.email);
+  if(had){
+    let sec=await get("learnerSecrets/"+u.uid).catch(()=>null);
+    if(!sec||!sec.r){
+      const R=newSecret();
+      try{await u.updatePassword(R);}
+      catch(e){if(e.code==="auth/requires-recent-login")throw new Error("Your code is "+had+" but its PIN could not be set. Ask your teacher to tell the admin");throw e;}
+      sec={r:R,code:had,school:L.schoolId||""};await db.ref("learnerSecrets/"+u.uid).set(sec);
+    }
+    await setPinKey(had,pin,sec.r);
+    return saveMyCode(had);
+  }
+  let lastErr=null;
   for(let i=0;i<6;i++){
     const code=newLCode(),R=newSecret();
     try{await db.ref("learnerCodes/"+code).set({uid:u.uid,school:L.schoolId||"",name:L.name||"",grade:L.grade||"",age:L.age||""});}
-    catch(e){continue;} /* code already taken: try another */
-    S.linking=true;
-    try{await u.linkWithCredential(firebase.auth.EmailAuthProvider.credential(lEmail(code),R));}
-    catch(e){S.linking=false;if(e.code==="auth/email-already-in-use"||e.code==="auth/credential-already-in-use")continue;throw e;}
-    S.linking=false;
+    catch(e){lastErr=e;continue;} /* code already taken: try another */
+    /* Save the secret and the PIN key BEFORE linking, so a broken connection can never leave a code that has no PIN */
     await db.ref("learnerSecrets/"+u.uid).set({r:R,code,school:L.schoolId||""});
     await setPinKey(code,pin,R);
-    L.code=code;
-    await db.ref("learners/"+u.uid+"/code").set(code).catch(()=>{});
-    if(L.schoolId)await db.ref(`roster/${L.schoolId}/${u.uid}/code`).set(code).catch(()=>{});
-    return code;
+    S.linking=true;
+    try{await u.linkWithCredential(firebase.auth.EmailAuthProvider.credential(lEmail(code),R));}
+    catch(e){S.linking=false;if(e.code==="auth/email-already-in-use"||e.code==="auth/credential-already-in-use")continue;
+      if(e.code==="auth/provider-already-linked"){const c=codeFromEmail(auth.currentUser.email);if(c)return makeLearnerCode(pin);}
+      throw e;}
+    S.linking=false;
+    return saveMyCode(code);
   }
-  throw new Error("Could not make a code. Try again.");
+  throw new Error(lastErr&&/PERMISSION/i.test(lastErr.code||lastErr.message)?"The database refused to save the code. Admin: check the learnerCodes database rules":"Could not make a code. Check your internet and try again");
 }
 async function changeMyPin(){
   const a=val("mp1"),b=val("mp2");if(!pinOk(a,b))return;
@@ -1289,7 +1312,7 @@ function tabNotes(){
 }
 function canEdit(t){return S.role==="admin"||t.authorUid===S.user.uid;}
 async function loadNotesList(){
-  const sid=val("ns"),g=val("ng"),el=document.getElementById("nlist");el.innerHTML="<div class='card'>Loading…</div>";
+  const sid=val("ns"),g=val("ng"),el=byId("nlist");el.innerHTML="<div class='card'>Loading…</div>";
   const topics=byOrder(await get(`content/${sid}/${g}`));S.notesCache=topics;
   el.innerHTML=`<div class="card"><h3>${esc(subj(sid).name)} · Grade ${g}</h3>${topics.length?topics.map((t,i)=>`<div class="q"><b>${esc(t.substrand)}</b><p class="muted">${esc(t.strand)} · order ${esc(t.order||0)} · by ${esc(t.authorName||"")}</p>
   <button class="ghost" onclick="previewNote(${i})">View</button>${canEdit(t)?`<button class="ghost" onclick="noteForm(${i})">Edit</button><button class="danger" onclick="delNote('${t.id}')">Delete</button>`:""}</div>`).join(""):"<p class='muted'>No notes yet. Add the first sub-strand below.</p>"}</div>`;
@@ -2181,7 +2204,7 @@ function tabLearnerData(){
   loadLD();
 }
 async function loadLD(){
-  const el=document.getElementById("ldlist"),sc=ldSchool(),{g,t}=S.ld;
+  const el=byId("ldlist"),sc=ldSchool(),{g,t}=S.ld;
   if(!sc){el.innerHTML="<div class='card'>No schools yet.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -2360,7 +2383,7 @@ function tabNotices_old(){
   loadNotices();
 }
 async function loadNotices_old(){
-  const el=document.getElementById("ntlist"),sc=ntSchool();
+  const el=byId("ntlist"),sc=ntSchool();
   try{const L=list(await get("notices/"+sc)).sort((a,b)=>b.ts-a.ts);
     el.innerHTML=L.map(n=>`<div class="card"><p class="muted">${esc(n.type)} · ${fmt(n.ts)} · ${esc(n.by||"")}</p><b>${esc(n.title)}</b>${n.date?` <small>(${esc(n.date)})</small>`:""}<p style="white-space:pre-wrap">${esc(n.body)}</p>${S.role==="admin"||n.byUid===S.user.uid?`<button class="danger" onclick="delNotice('${n.id}')">Delete</button>`:""}</div>`).join("")||"<div class='card muted'>No information sent yet.</div>";}
   catch(e){el.innerHTML=`<div class="card bad">Could not load: ${esc(e.message)}</div>`;}
@@ -2389,7 +2412,7 @@ function tabClasswork(){
   loadCw();
 }
 async function loadCw(){
-  const el=document.getElementById("cwlist"),sc=cwSchool(),c=S.cw.c;if(!sc||!c){el.innerHTML="";return;}
+  const el=byId("cwlist"),sc=cwSchool(),c=S.cw.c;if(!sc||!c){el.innerHTML="";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{const d=(await get(`classwork/${sc}/${c}`))||{},by={};
     Object.entries(d).forEach(([lid,es])=>Object.entries(es||{}).forEach(([id,e])=>{(by[id]=by[id]||Object.assign({id,n:0,sum:0},e));if(e.m!==""&&e.m!=null){by[id].n++;by[id].sum+=+e.m;}}));
@@ -2459,7 +2482,7 @@ async function tabSchool(){
   <div class="card"><h3>By class</h3><table><tr><th>Class</th><th class="r">Learners</th><th class="r">Collected</th><th class="r">Balance</th><th class="r">Owing</th></tr>${body}</table><p class="muted">Tap a class to see its learners. Tap a learner to see everything: details, fees, rubrics, class work, homework, activity and booklet.</p></div>`;
 }
 function schoolSearch(){
-  const q=val("scq").toLowerCase(),el=document.getElementById("scres");if(q.length<2||!S.scv.data){el.innerHTML="";return;}
+  const q=val("scq").toLowerCase(),el=byId("scres");if(q.length<2||!S.scv.data){el.innerHTML="";return;}
   const hits=S.scv.data.rows.flatMap(r=>r.L).filter(x=>String(x.name||"").toLowerCase().includes(q)||String(x.nemis||"").toLowerCase().includes(q)).slice(0,20);
   el.innerHTML=hits.map(x=>`<div class="q"><a href="#" onclick="openLearnerFromSchool('${x._c}','${x.id}');return false"><b>${esc(x.name)}</b></a> <small class="muted">· ${esc(clsName(x._c))}${x.nemis?" · "+esc(x.nemis):""} · fees ${x._f.active&&(x._f.total||x._f.paid)?balText(x._f.bal):"—"}</small></div>`).join("")||"<p class='muted'>No learner found.</p>";
 }
@@ -2486,7 +2509,7 @@ function tabBooklets(){
   loadBkList();
 }
 async function loadBkList(){
-  const el=document.getElementById("bklist"),sc=bkSchool(),c=S.bkt.c;
+  const el=byId("bklist"),sc=bkSchool(),c=S.bkt.c;
   if(!sc||!c){el.innerHTML="<div class='card'>No classes yet.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -2622,7 +2645,7 @@ function tabRubrics(){
 }
 function rubSchool(){return S.role==="admin"?S.rub.sc:S.teacher.school;}
 async function loadRubricList(){
-  const el=document.getElementById("rblist"),sc=rubSchool(),{g,t}=S.rub;
+  const el=byId("rblist"),sc=rubSchool(),{g,t}=S.rub;
   if(!sc){el.innerHTML="<div class='card'>No schools yet.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -3450,7 +3473,7 @@ function tabExams(){
 }
 function exSetSchool(v){S.ex.sc=v;S.ex.g=null;tabExams();}
 async function loadExams(){
-  const el=document.getElementById("exlist"),sc=exSchool(),{g,t}=S.ex;
+  const el=byId("exlist"),sc=exSchool(),{g,t}=S.ex;
   if(!sc||!g){el.innerHTML="<div class='card muted'>No class available.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -3624,7 +3647,7 @@ function tabChats(){
 }
 function chSetSchool(v){S.ch.sc=v;S.ch.c=null;tabChats();}
 async function loadChatList(){
-  const el=document.getElementById("chlist"),sc=chSchool(),c=S.ch.c;if(!sc||!c){el.innerHTML="<div class='card muted'>No class available.</div>";return;}
+  const el=byId("chlist"),sc=chSchool(),c=S.ch.c;if(!sc||!c){el.innerHTML="<div class='card muted'>No class available.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   let all={},err=null;try{all=(await get(`chats/${sc}/${c}`))||{};}catch(e){err=e;}
   const rows=await classLearners(sc,c).catch(()=>[]);
