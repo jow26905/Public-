@@ -92,7 +92,7 @@ pre.code{background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;overflo
 <body>
 <header class="top"><div class="brand" style="display:flex;align-items:center;gap:8px"><img src="icon-192.png" alt="" style="width:34px;height:34px;border-radius:8px"><span>JOW Learning<br><small>Services</small></span></div><div id="topRight"></div></header>
 <main id="app"><div class="card center">Loading…</div></main>
-<footer>JOW Learning Services · CBE Junior & Senior School · Grades 7–12<br><a href="#" onclick="installApp();return false">📲 Download the app</a> · <a href="#" onclick="shareApp();return false">📤 Share</a> · <a href="#" onclick="aboutPage();return false">About · Privacy · Terms</a> · <a href="#" onclick="problemsLog();return false">⚠️ Warnings log</a></footer>
+<footer>JOW Learning Services · CBE Junior & Senior School · Grades 7–12<br><a href="#" onclick="installApp();return false">📲 Download the app</a> · <a href="#" onclick="shareApp();return false">📤 Share</a> · <a href="#" onclick="myReceipts();return false">🧾 My receipts</a> · <a href="#" onclick="aboutPage();return false">About · Privacy · Terms</a> · <a href="#" onclick="problemsLog();return false">⚠️ Warnings log</a></footer>
 <div id="toast"></div><div id="a11y"><button id="a11yRead" onclick="a11yToggle()" aria-label="Read aloud">🔊 Read</button><button id="a11yEasy" class="ghost" onclick="easyToggle()" aria-label="Easy reading">Aa</button></div>
 <script>window.__early=[];addEventListener("error",function(e){if(window.__early)window.__early.push((e.message||"error")+(e.lineno?" (line "+e.lineno+")":""));});</script>
 
@@ -198,7 +198,7 @@ function showFatal(title,msg){
   document.getElementById("app").innerHTML=`<div class="card" style="border:2px solid #dc2626"><h2>${title}</h2><p>${msg}</p><button onclick="location.reload()">Try again</button></div>`;
 }
 window.addEventListener("error",e=>{const m=String(e.message);if(m.includes("__stop"))return;const where=e.lineno?" (line "+e.lineno+")":"";try{if(window.logEvent)logEvent("error",m+where);}catch(x){}if(/of null|of undefined/.test(m)&&/innerHTML|textContent|value|style/.test(m))return;showFatal("Something went wrong","Please send this message to the admin:<br><b>"+(m+where).replace(/</g,"&lt;")+"</b>");});
-window.addEventListener("unhandledrejection",e=>{const m=(e.reason&&(e.reason.code||e.reason.message))||String(e.reason);try{if(window.logEvent)logEvent("error","async: "+m);}catch(x){}if(/of null|of undefined/.test(m)&&/innerHTML|textContent|value|style/.test(m)){e.preventDefault();return;}showFatal("Something went wrong","Please send this message to the admin:<br><b>"+String(m).replace(/</g,"&lt;")+"</b>");});
+window.addEventListener("unhandledrejection",e=>{const m=(e.reason&&(e.reason.code||e.reason.message))||String(e.reason);showFatal("Something went wrong","Please send this message to the admin:<br><b>"+String(m).replace(/</g,"&lt;")+"</b>");});
 if(!/^https?:$/.test(location.protocol)){
   showFatal("Open this site from its web link","This page works only when it is opened from the internet (a link starting with <b>https://</b>), for example after uploading it to GitHub Pages. Opening the downloaded file directly on the phone will not work, because Firebase login needs a real web address.");
   throw new Error("__stop");
@@ -220,7 +220,7 @@ function fmt(ts){return ts?new Date(ts).toLocaleString("en-KE",{dateStyle:"mediu
 function fmtTime(ts){return ts?new Date(ts).toLocaleTimeString("en-KE",{hour:"2-digit",minute:"2-digit"}):"";}
 function nmA(l){l=l||{};return (l.name||"")+(l.age?" ("+l.age+" yrs)":"");}
 function val(id){const e=document.getElementById(id);return e?e.value.trim():"";}
-function render(html){if(A11Y.on)a11yStop();$app.innerHTML=html;window.scrollTo(0,0);}
+function render(html){if(A11Y.on)a11yStop();$app.innerHTML=html;if(S.inParent&&swOn())swApply($app);window.scrollTo(0,0);}
 /* ---- read aloud (phone's own voice, works offline on most phones) ---- */
 const A11Y={on:false};
 function a11yChunks(){
@@ -381,6 +381,7 @@ auth.onAuthStateChanged(async u=>{
   if(S.staffSignup&&u&&!u.isAnonymous)return;
   if(S.traderSignup&&u&&!u.isAnonymous)return; /* doSchoolStaffLogin() finishes the sign-up itself */
   S.learner=null;S.teacher=null;S.role=null;S.request=null;stopReqWatch();
+  if(!navigator.onLine&&offHasNotes()&&(!u||u.isAnonymous||isLearnerEmail(u.email))){offlineHome();return;}
   if(!u){
     /* slow phones / weak network: try a few times before showing any message */
     let err=null;
@@ -392,7 +393,7 @@ auth.onAuthStateChanged(async u=>{
     }
     if(err){
       if(err.code==="auth/operation-not-allowed"||err.code==="auth/admin-restricted-operation")render(`<div class="card"><h2>Setup needed</h2><p>Learner sign-in is not switched on yet. Admin: in Firebase go to <b>Authentication → Sign-in method</b> and enable <b>Anonymous</b>.</p><p class="muted">${esc(err.code||err.message)}</p><button onclick="staffLogin()">Teacher / Admin login</button></div>`);
-      else render(`<div class="card"><h2>📶 Weak internet</h2><p>JOW could not connect. Check that data or Wi-Fi is on, then tap Try again.</p><p class="muted">${esc(err.code||err.message)}</p><button onclick="location.reload()">Try again</button><button class="ghost" onclick="staffLogin()">Teacher / Admin login</button></div>`);
+      else render(`<div class="card"><h2>📶 Weak internet</h2>${offHasNotes()?`<button onclick="offlineHome()">📴 Revise my saved notes offline</button>`:""}<p>JOW could not connect. Check that data or Wi-Fi is on, then tap Try again.</p><p class="muted">${esc(err.code||err.message)}</p><button onclick="location.reload()">Try again</button><button class="ghost" onclick="staffLogin()">Teacher / Admin login</button></div>`);
     }
     return;
   }
@@ -400,8 +401,6 @@ auth.onAuthStateChanged(async u=>{
     await loadSchools();
     if(u.isAnonymous||isLearnerEmail(u.email)){
       S.role="learner";S.learner=await get("learners/"+u.uid);
-      /* code made, but not saved on the learner record (weak internet): put it back so it shows */
-      if(S.learner&&!S.learner.code&&codeFromEmail(u.email))await saveMyCode(codeFromEmail(u.email));
       if(S.learner&&S.learner.schoolId){markAttendance();learnerHome();}else{S.learner=null;welcome();}
     }else if((u.email||"").toLowerCase()===ADMIN_EMAIL){
       S.role="admin";S.teacher={name:"Admin"};watchRequests();staffHome();
@@ -427,7 +426,7 @@ auth.onAuthStateChanged(async u=>{
 });
 function topBar(){
   const r=byId("topRight");
-  if(S.inParent)r.innerHTML=`<button onclick="parentLogout()">Parent log out</button>`;
+  if(S.inParent)r.innerHTML=`<button class="ghost" onclick="toggleSw()">${swOn()?"🇬🇧 English":"🇰🇪 Kiswahili"}</button><button onclick="parentLogout()">${swOn()?"Toka":"Parent log out"}</button>`;
   else if(S.role==="learner"&&S.learner)r.innerHTML=`<button onclick="changeLearner()">Change learner</button>`;
   else if(["teacher","admin","pending","staff","trader"].includes(S.role))r.innerHTML=`<button onclick="auth.signOut()">Log out</button>`;
   else r.innerHTML="";
@@ -449,45 +448,24 @@ function newLCode(){const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",r=crypto.getRando
 async function pinHash(code,pin){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code+":"+pin));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");}
 function newSecret(){const a="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789",r=crypto.getRandomValues(new Uint32Array(24));return Array.from(r,x=>a[x%a.length]).join("");}
 async function setPinKey(code,pin,R){await db.ref("lkeys/"+code).set({[await pinHash(code,pin)]:R});}
-function codeFromEmail(e){const m=String(e||"").toLowerCase().match(/^lrn([a-z0-9]{6})@/);return m?"LRN-"+m[1].toUpperCase():"";}
-async function saveMyCode(code){
-  const u=auth.currentUser,L=S.learner;if(!u||!L)return code;L.code=code;
-  await db.ref("learners/"+u.uid+"/code").set(code).catch(()=>{});
-  if(L.schoolId)await db.ref(`roster/${L.schoolId}/${u.uid}/code`).set(code).catch(()=>{});
-  return code;
-}
 async function makeLearnerCode(pin){
   const u=auth.currentUser,L=S.learner;if(!u||!L)throw new Error("Not signed in");
-  /* This account already has a code (an earlier try stopped half way, e.g. weak internet): finish that code instead of starting a new one */
-  const had=codeFromEmail(u.email);
-  if(had){
-    let sec=await get("learnerSecrets/"+u.uid).catch(()=>null);
-    if(!sec||!sec.r){
-      const R=newSecret();
-      try{await u.updatePassword(R);}
-      catch(e){if(e.code==="auth/requires-recent-login")throw new Error("Your code is "+had+" but its PIN could not be set. Ask your teacher to tell the admin");throw e;}
-      sec={r:R,code:had,school:L.schoolId||""};await db.ref("learnerSecrets/"+u.uid).set(sec);
-    }
-    await setPinKey(had,pin,sec.r);
-    return saveMyCode(had);
-  }
-  let lastErr=null;
   for(let i=0;i<6;i++){
     const code=newLCode(),R=newSecret();
     try{await db.ref("learnerCodes/"+code).set({uid:u.uid,school:L.schoolId||"",name:L.name||"",grade:L.grade||"",age:L.age||""});}
-    catch(e){lastErr=e;continue;} /* code already taken: try another */
-    /* Save the secret and the PIN key BEFORE linking, so a broken connection can never leave a code that has no PIN */
-    await db.ref("learnerSecrets/"+u.uid).set({r:R,code,school:L.schoolId||""});
-    await setPinKey(code,pin,R);
+    catch(e){continue;} /* code already taken: try another */
     S.linking=true;
     try{await u.linkWithCredential(firebase.auth.EmailAuthProvider.credential(lEmail(code),R));}
-    catch(e){S.linking=false;if(e.code==="auth/email-already-in-use"||e.code==="auth/credential-already-in-use")continue;
-      if(e.code==="auth/provider-already-linked"){const c=codeFromEmail(auth.currentUser.email);if(c)return makeLearnerCode(pin);}
-      throw e;}
+    catch(e){S.linking=false;if(e.code==="auth/email-already-in-use"||e.code==="auth/credential-already-in-use")continue;throw e;}
     S.linking=false;
-    return saveMyCode(code);
+    await db.ref("learnerSecrets/"+u.uid).set({r:R,code,school:L.schoolId||""});
+    await setPinKey(code,pin,R);
+    L.code=code;
+    await db.ref("learners/"+u.uid+"/code").set(code).catch(()=>{});
+    if(L.schoolId)await db.ref(`roster/${L.schoolId}/${u.uid}/code`).set(code).catch(()=>{});
+    return code;
   }
-  throw new Error(lastErr&&/PERMISSION/i.test(lastErr.code||lastErr.message)?"The database refused to save the code. Admin: check the learnerCodes database rules":"Could not make a code. Check your internet and try again");
+  throw new Error("Could not make a code. Try again.");
 }
 async function changeMyPin(){
   const a=val("mp1"),b=val("mp2");if(!pinOk(a,b))return;
@@ -626,8 +604,10 @@ function learnerHome(){
   <button class="next" onclick="moeGuide('learner','learnerHome()')">📜 What the Ministry expects from learners</button>
   <button class="next" onclick="learnerGuide()">🎒 My roles as a learner</button>
   <button class="next" onclick="rulesLearner()">📏 Our school rules</button>
+  <button class="next" onclick="calendarPage(S.learner.schoolId,'learnerHome()')">📅 School calendar</button>
   <button class="next" onclick="pathwaysHome('learner','learnerHome()')">🧭 Senior School pathways</button>
   <button class="next" onclick="gamesHome()">🎮 Games – learn while you play</button>
+  <button class="next" onclick="offSaveAll()">📴 Save all my notes for offline revision</button><div id="offNote" class="muted" style="margin:-4px 4px 8px">${offNoteTxt()}</div>${(setTimeout(()=>{offRememberLearner();offFlush();},800),"")}
   <button class="next" onclick="valuesHome()">🌟 Values – this week: ${VALUES[weekValue()].icon} ${VALUES[weekValue()].substrand}</button>${(setTimeout(learnerExamCheck,600),"")}
   <div id="reminders"><div class="muted">Checking homework…</div></div>
   <h3 class="sec">Learning areas</h3>
@@ -673,7 +653,10 @@ async function openSubject(sid){
   <div class="card"><textarea id="qtext" maxlength="1000" placeholder="Type your question about ${esc(s.name)}…"></textarea><button onclick="askQuestion('${sid}')">Send question</button></div>
   <div id="qboard"></div>`);
   try{
-    const topics=byOrder(await get(`content/${sid}/${g}`));S.topics={sid,g,list:topics};
+    let topics;
+    try{topics=byOrder(await withTimeout(get(`content/${sid}/${g}`),navigator.onLine?20000:1));if(topics.length)offSaveSubject(sid,g,topics);}
+    catch(e){const c=offSubjectTopics(sid,g);if(!c)throw e;topics=c;toast("📴 No internet – showing notes saved on this phone");}
+    S.topics={sid,g,list:topics};
     let html="",last=null;
     topics.forEach((t,i)=>{if(t.strand!==last){html+=`<div class="strand">${esc(t.strand)}</div>`;last=t.strand;}html+=`<button class="topic" onclick="openTopic(${i})">${esc(t.substrand)}</button>`;});
     byId("topics").innerHTML=html||"<p class='muted'>Notes for this learning area are coming soon.</p>";
@@ -899,7 +882,8 @@ async function requestMore(){
 }
 
 /* ---------- Admin: new-request alerts ---------- */
-function watchPays(){db.ref("payReqs").on("value",snap=>{S.payCount=Object.values(snap.val()||{}).filter(r=>r.status==="pending"&&!r.school).length;paintReq();});}
+function watchPays(){db.ref("payReqs").on("value",snap=>{S.payCount1=Object.values(snap.val()||{}).filter(r=>r.status==="pending"&&!r.school).length;S.payCount=(S.payCount1||0)+(S.payCount2||0);paintReq();});
+  db.ref("engPay").on("value",snap=>{S.payCount2=Object.values(snap.val()||{}).filter(r=>r.status==="pending").length;S.payCount=(S.payCount1||0)+(S.payCount2||0);paintReq();},()=>{});}
 function watchRequests(){watchPays();
   let first=true;S.reqRef=db.ref("teacherRequests");
   S.reqRef.on("value",snap=>{
@@ -953,7 +937,7 @@ function staffHome(tab){
   if(S.role==="admin")tabs.push(["notices","📢 Messages"],["school","Whole school"]);
   if(S.role==="admin"||S.classGrades.length)tabs.push(["rubrics","Class rubrics"],["ldata","Learner data"],["exams","Exam results"],["chats",`Parent chats<span id="bdg_chats"></span>`]);
   if(S.role==="teacher")tabs.push(["messages",`School messages<span id="bdg_msgs"></span>`]);
-  if(S.role==="admin")tabs.unshift(["requests",`Requests<span id="reqBadge"></span>`]),tabs.push(["classteachers","🧑‍🏫 Class teachers"],["teachers","Teachers & schools"]);
+  if(S.role==="admin")tabs.unshift(["requests",`Requests<span id="reqBadge"></span>`],["money","💰 Money"]),tabs.push(["classteachers","🧑‍🏫 Class teachers"],["teachers","Teachers & schools"]);
   const T=S.teacher;
   render(`<div class="card"><h2>${esc(T.name)}</h2>
   ${S.role==="admin"?`<p class="muted">Admin – all schools and learning areas</p><button class="ghost" onclick="enableAlerts()">🔔 Turn on phone alerts</button>`
@@ -964,10 +948,12 @@ function staffHome(tab){
    <details><summary class="muted">Request another ${tLevel()==="senior"?"subject":"learning area"}</summary>${subjChecks("mq_",null,tLevel())}<button class="ghost" onclick="requestMore()">Send request</button></details>
    <details><summary class="muted">Change my password</summary><input id="newpc" type="password" placeholder="New password (6+ characters)"><button class="ghost" onclick="changePass()">Save password</button></details>
    <div id="recBox"></div>`}</div>
+  ${S.role==="admin"?backupCard():""}
   ${S.role==="admin"?`<div class="card"><h3>🕘 Staff sign-in register</h3><label>School<select id="saSch" onchange="saList()">${sortedSchools().map(([id,x])=>`<option value="${id}">${esc(x.name)}</option>`).join("")}</select></label><button class="ghost" onclick="saList()">View register</button><div id="saOut"></div></div>`:`<div id="saBox"></div>`}
   <div class="card"><details><summary><b>🔑 Reset a learner's PIN</b></summary><p class="muted">Search by name or learner code${S.role==="admin"?"":" (your school only)"}.</p><input id="rpq" placeholder="e.g. Brian or LRN-K7QP2X"><button class="ghost" onclick="findLearnerForPin()">Search</button><div id="rpres"></div></details></div>
   <button class="ghost" onclick="pathwaysHome('teacher','staffHome()')">🧭 Senior School pathways – guiding learners</button>
   <button class="ghost" onclick="esdIdeas()">🌱 ESD ideas for teachers</button>
+  <button class="ghost" onclick="calendarPage(S.role==='admin'?(S.calSc||sortedSchools().map(([id])=>id)[0]):S.teacher.school,'staffHome()')">📅 School calendar${S.role==="admin"?" – add dates":""}</button>
   <button class="ghost" onclick="rulesHub('staffHome()')">📏 School rules${S.role==="admin"?" – post / edit":""}</button>
   ${S.role==="admin"?`<button class="ghost" onclick="leadGuide('staffHome()')">🏅 Leadership and management skills</button>`:""}
   <button class="ghost" onclick="staffDuties('staffHome()')">👔 Roles of school staff</button><button class="ghost" onclick="phoneGuide('staffHome()')">📱 Phone skills guide for parents</button>${S.role==="teacher"?`<button class="ghost" onclick="jobApply()">💼 Teaching jobs – apply</button>`:""}
@@ -976,11 +962,58 @@ function staffHome(tab){
   <div id="reqBanner"></div><div id="payBanner"></div>
   <div class="tabs">${tabs.map(([k,n])=>`<button class="${k===tab?"on":""}" onclick="staffHome('${k}')">${n}</button>`).join("")}</div><div id="tab"></div>`);
   paintReq();
-  ({requests:tabRequests,questions:tabQuestions,homework:tabHomework,notes:tabNotes,attendance:tabAttendance,teachers:tabTeachers,classteachers:tabClassTeachers,rubrics:tabRubrics,ldata:tabLearnerData,booklet:tabBooklets,classwork:tabClasswork,notices:tabNotices,school:tabSchool,exams:tabExams,chats:tabChats,messages:tabMessages,market:tabMarket})[tab]();
+  ({requests:tabRequests,questions:tabQuestions,homework:tabHomework,notes:tabNotes,attendance:tabAttendance,teachers:tabTeachers,classteachers:tabClassTeachers,rubrics:tabRubrics,ldata:tabLearnerData,booklet:tabBooklets,classwork:tabClasswork,notices:tabNotices,school:tabSchool,exams:tabExams,chats:tabChats,messages:tabMessages,market:tabMarket,money:tabMoney})[tab]();
   startStaffWatch();paintBadges();
+  if(S.role==="admin")setTimeout(()=>adminChatSweep(false),4000);
 }
 async function changePass(){const p=document.getElementById("newpc").value;if(p.length<6)return toast("Use at least 6 characters",1);
   try{await auth.currentUser.updatePassword(p);await syncRecPw(p);toast("Password changed ✔");}catch(e){toast("Please log out, log in again, then retry.",1);}}
+
+/* ================= FEE DUE DATES =================
+   feeStructure/{school}/{grade}/{term}/due = "YYYY-MM-DD" (optional). Parents with a balance see a reminder
+   on the child's card and get an alert once a day when it is 7 days or less away, or overdue. */
+function feeDue(k,f){
+  const d=((k.str||{})[termNow()]||{}).due;if(!d||!(f&&f.active&&f.bal>0))return null;
+  const days=Math.round((new Date(d+"T00:00")-new Date(today()+"T00:00"))/864e5);
+  return days>14?null:{days,txt:fmtDate(new Date(d+"T00:00"))};
+}
+/* ================= SCHOOL CALENDAR =================
+   calendar/{school}/{id} = {date:"YYYY-MM-DD", end?, title, type, by, ts}
+   Everyone logged in reads it. Teachers and verified staff of the school write (same rule as notices);
+   the page lets the admin and school staff (not bursars) add and delete dates. */
+const CAL_TYPES=[["open","🏫 Opening day"],["close","🏠 Closing day"],["exam","📝 Exams"],["meet","👥 Meeting"],["holiday","🎉 Holiday / half term"],["fees","💰 Fees deadline"],["event","⭐ Event"]];
+function calType(t){return (CAL_TYPES.find(x=>x[0]===t)||CAL_TYPES[6])[1];}
+async function calLoad(sc,getter){return list(await (getter||get)("calendar/"+sc).catch(()=>null)).sort((a,b)=>String(a.date).localeCompare(String(b.date)));}
+function calCanEdit(){return S.role==="admin"||(S.role==="staff"&&S.staff&&S.staff.role!=="bursar");}
+function calWhen(e){const f=x=>new Date(x+"T00:00").toLocaleDateString("en-KE",{weekday:"short",day:"numeric",month:"short"});return f(e.date)+(e.end&&e.end!==e.date?" – "+f(e.end):"");}
+async function calendarPage(sc,back,getter,name){
+  if(!sc)return toast("No school found",1);
+  S.calBack=back;S.calSc=sc;S.calGet=getter||null;S.calName=name||"";
+  const ed=!getter&&calCanEdit()&&S.role!=="learner";
+  render(`<button class="back" onclick="${back}">← Back</button><div class="card"><h2>📅 School calendar</h2>
+  ${S.role==="admin"&&!getter&&back==="staffHome()"?`<label>School<select onchange="calendarPage(this.value,S.calBack)">${sortedSchools().map(([id,x])=>`<option value="${id}" ${id===sc?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:`<p class="muted">${esc(name||schoolName(sc))}</p>`}
+  ${ed?`<details><summary><b>➕ Add a date</b></summary>
+   <label>Type<select id="calt">${CAL_TYPES.map(([k,n])=>`<option value="${k}">${n}</option>`).join("")}</select></label>
+   <label>What is it?<input id="caln" maxlength="80" placeholder="e.g. Term 1 opening, Grade 9 mock exams, Parents' meeting"></label>
+   <label>Date<input id="cald" type="date"></label><label>End date (only if it lasts several days)<input id="cale" type="date"></label>
+   <button onclick="calAdd()">Save date</button></details>`:""}</div><div id="calBody"><div class="card">Loading…</div></div>`);
+  const L=await calLoad(sc,getter),td=today(),up=L.filter(e=>(e.end||e.date)>=td),past=L.filter(e=>(e.end||e.date)<td).reverse();
+  const mon=d=>new Date(d+"T00:00").toLocaleDateString("en-KE",{month:"long",year:"numeric"});
+  const row=e=>`<div class="q" style="${e.date<=td&&(e.end||e.date)>=td?"border-left:4px solid var(--g)":""}"><b>${esc(calWhen(e))}</b>${e.date<=td&&(e.end||e.date)>=td?` <small class="ok">● today</small>`:""}<br>${calType(e.type)} · ${esc(e.title)}${ed?`<br><button class="danger" style="margin:4px 0 0;padding:4px 10px" onclick="calDel('${e.id}')">Delete</button>`:""}</div>`;
+  let h="",m="";up.forEach(e=>{const mm=mon(e.date);if(mm!==m){h+=`<h3 class="sec">${mm}</h3>`;m=mm;}h+=row(e);});
+  const el=document.getElementById("calBody");if(!el)return;
+  el.innerHTML=`<div class="card">${h||`<p class="muted">No coming dates yet.${ed?" Add the term dates above.":" The school will add them soon."}</p>`}</div>
+  ${past.length?`<div class="card"><details><summary class="muted">Past dates (${past.length})</summary>${past.slice(0,30).map(row).join("")}</details></div>`:""}`;
+}
+async function calAdd(){
+  const date=val("cald"),end=val("cale"),title=val("caln").slice(0,80),type=val("calt");
+  if(!title)return toast("Type what the date is for",1);if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return toast("Choose the date",1);
+  if(end&&end<date)return toast("The end date is before the start date",1);
+  const by=S.role==="staff"?S.staff.name:(S.teacher&&S.teacher.name)||"Admin";
+  try{await db.ref("calendar/"+S.calSc).push(Object.assign({date,title,type,by,ts:Date.now()},end&&end!==date?{end}:{}));toast("Saved ✔");calendarPage(S.calSc,S.calBack);}
+  catch(e){toast("Could not save: "+e.message,1);}
+}
+async function calDel(id){if(!confirm("Delete this date?"))return;try{await db.ref(`calendar/${S.calSc}/${id}`).remove();calendarPage(S.calSc,S.calBack);}catch(e){toast(e.message,1);}}
 
 /* ================= SCHOOL RULES =================
    schoolRules/{school}/teachers = {items:[...], by, ts}  ← teachers and school staff only
@@ -1164,6 +1197,7 @@ async function tabRequests(){
     (done.length?`<h3 class="sec">Recently approved – passkeys</h3>`+done.map(r=>keysCard(r.id,r)).join(""):"");
   T.insertAdjacentHTML("afterbegin",await hireReqsHtml());
   T.insertAdjacentHTML("afterbegin",await payReqsHtml());
+  T.insertAdjacentHTML("afterbegin",await engPayHtml());
   T.insertAdjacentHTML("beforeend",await mpesaTxHtml());
 }
 function renewCard(r){
@@ -1182,10 +1216,11 @@ async function extendTeacher(uid,code){
 async function confirmRenewal(uid){
   try{
     const r=await get("teacherRequests/"+uid)||{};const {t,until}=await extendTeacher(uid,r.mpesaCode||"");
-    await db.ref("teacherRequests/"+uid).update({status:"approved",renewedAt:Date.now()});
+    const pr=r.mpesaCode?payRec(uid,{kind:"teacher",name:t.name,phone:t.phone,mpesa:r.mpesaCode,amount:TEACHER_FEE},until):null;if(pr)delete pr.u[`payReqs/${uid}/rc`];
+    await db.ref().update(Object.assign({[`teacherRequests/${uid}/status`]:"approved",[`teacherRequests/${uid}/renewedAt`]:Date.now()},pr?pr.u:{}));
     toast("Extended ✔");
-    const msg=`Hello ${t.name}, your JOW Learning Services payment (${r.mpesaCode||""}) has been received. Your access is now active until ${fmtDate(until)}. Log in at ${siteLink()}`;
-    tabEl().innerHTML=`<div class="alert green">✅ ${esc(t.name)} extended to ${fmtDate(until)}.</div><div class="card"><a href="${smsHref(t.phone,msg)}"><button>📩 Tell the teacher by SMS</button></a><button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
+    const msg=`Hello ${t.name}, your JOW Learning Services payment (${r.mpesaCode||""}) has been received${pr?" (receipt "+pr.rc+")":""}. Your access is now active until ${fmtDate(until)}. Log in at ${siteLink()}`;
+    tabEl().innerHTML=`<div class="alert green">✅ ${esc(t.name)} extended to ${fmtDate(until)}.</div><div class="card"><a href="${smsHref(t.phone,msg)}"><button>📩 Tell the teacher by SMS</button></a>${pr?recBtn(pr.rec):""}<button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
   }catch(e){toast("Could not extend: "+e.message,1);}
 }
 async function rejectRenewal(uid){if(!confirm("Mark this payment as not found?"))return;await db.ref(`teacherRequests/${uid}/status`).set("rejected");tabRequests();}
@@ -1213,13 +1248,14 @@ async function approveReq(uid){
     const upd={},now=Date.now();
     Object.assign(upd,{[`teachers/${uid}/name`]:r.name,[`teachers/${uid}/phone`]:r.phone,[`teachers/${uid}/username`]:r.username,[`teachers/${uid}/school`]:schoolId,[`teachers/${uid}/grades`]:r.grades||"",[`teachers/${uid}/level`]:r.level||tLevel(r),[`teachers/${uid}/active`]:true,[`teachers/${uid}/approvedAt`]:now,
       [`teacherRequests/${uid}/status`]:"approved",[`teacherRequests/${uid}/schoolId`]:schoolId,[`teacherRequests/${uid}/approvedAt`]:now});
-    if(feeOn()&&r.kind!=="more"){if(ACCESS_DAYS)upd[`teachers/${uid}/paidUntil`]=now+ACCESS_DAYS*864e5;if(r.mpesaCode)upd[`teachers/${uid}/lastMpesa`]=r.mpesaCode;}
+    let pr=null;
+    if(feeOn()&&r.kind!=="more"){if(ACCESS_DAYS)upd[`teachers/${uid}/paidUntil`]=now+ACCESS_DAYS*864e5;if(r.mpesaCode){upd[`teachers/${uid}/lastMpesa`]=r.mpesaCode;pr=payRec(uid,{kind:"teacher",name:r.name,phone:r.phone,mpesa:r.mpesaCode,amount:TEACHER_FEE},ACCESS_DAYS?now+ACCESS_DAYS*864e5:0);Object.assign(upd,pr.u);delete upd[`payReqs/${uid}/rc`];}}
     for(const [code,sb] of Object.entries(keys)){upd[`passkeys/${code}`]={uid,subjects:sb,teacher:r.name,created:now};}
     const keyList={};for(const [code,sb] of Object.entries(keys))keyList[code]=Object.keys(sb).join(",");
     upd[`teacherRequests/${uid}/keys`]=keyList;
     await db.ref().update(upd);
     toast("Approved ✔ The teacher's passkey opens by itself when they log in");
-    tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} approved for ${esc(schoolName(schoolId))}. Send the passkey:</div>`+keysCard(uid,Object.assign({},r,{schoolId,keys:keyList}))+`<button class="ghost" onclick="staffHome('requests')">Back to requests</button>`;
+    tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} approved for ${esc(schoolName(schoolId))}. Send the passkey:</div>`+keysCard(uid,Object.assign({},r,{schoolId,keys:keyList}))+(pr?recBtn(pr.rec):"")+`<button class="ghost" onclick="staffHome('requests')">Back to requests</button>`;
   }catch(e){toast("Could not approve: "+e.message,1);}
 }
 async function rejectReq(uid){if(!confirm("Reject this registration?"))return;await db.ref(`teacherRequests/${uid}/status`).set("rejected");tabRequests();}
@@ -1312,7 +1348,7 @@ function tabNotes(){
 }
 function canEdit(t){return S.role==="admin"||t.authorUid===S.user.uid;}
 async function loadNotesList(){
-  const sid=val("ns"),g=val("ng"),el=byId("nlist");el.innerHTML="<div class='card'>Loading…</div>";
+  const sid=val("ns"),g=val("ng"),el=document.getElementById("nlist");el.innerHTML="<div class='card'>Loading…</div>";
   const topics=byOrder(await get(`content/${sid}/${g}`));S.notesCache=topics;
   el.innerHTML=`<div class="card"><h3>${esc(subj(sid).name)} · Grade ${g}</h3>${topics.length?topics.map((t,i)=>`<div class="q"><b>${esc(t.substrand)}</b><p class="muted">${esc(t.strand)} · order ${esc(t.order||0)} · by ${esc(t.authorName||"")}</p>
   <button class="ghost" onclick="previewNote(${i})">View</button>${canEdit(t)?`<button class="ghost" onclick="noteForm(${i})">Edit</button><button class="danger" onclick="delNote('${t.id}')">Delete</button>`:""}</div>`).join(""):"<p class='muted'>No notes yet. Add the first sub-strand below.</p>"}</div>`;
@@ -1619,7 +1655,7 @@ async function needPay(kind,dbx,uid,name,back){
    `${r&&r.status==="rejected"?`<div class="alert red">The admin could not find payment code ${esc(r.mpesa)}. Check the code and send it again.</div>`:""}
    <label>Your phone number<input id="payph" type="tel" maxlength="15" placeholder="07XXXXXXXX" value="${esc((r&&r.phone)||"")}"></label>
    <label>M-Pesa SMS or code<textarea id="paymc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
-   <button onclick="sendPay()">Send payment code</button>`}
+   ${refField("payref")}<button onclick="sendPay()">Send payment code</button>`}
   ${stkOn()?"</details>":""}
   ${kind==="staff"&&!(r&&r.status==="pending")?`<details><summary><b>🏫 Or pay once for the whole school</b></summary>${schoolPlanBox()}</details>`:""}
   ${ADMIN_PHONE?`<p class="muted">Questions? SMS the admin on ${esc(ADMIN_PHONE)}.</p>`:""}</div>`);
@@ -1634,7 +1670,8 @@ async function sendPay(){
   if(!/^[0-9+ ]{9,15}$/.test(phone))return toast("Enter your phone number",1);
   if(!codeOk(mpesa))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
   const fee=c.sp?c.sp.fee:feeFor(c.kind);if(amtLow("paymc",fee))return;
-  try{await c.dbx.ref("payReqs/"+c.uid).set({kind:c.kind,name:c.name||"",phone,mpesa,amount:fee,status:"pending",ts:Date.now(),...(c.sp?{school:c.sp.sc}:{})});toast("Sent ✔ The admin will confirm your payment");
+  const ref=readRef("payref",phone);if(ref===false)return;
+  try{await c.dbx.ref("payReqs/"+c.uid).set({kind:c.kind,name:c.name||"",phone,mpesa,amount:fee,status:"pending",ts:Date.now(),...(c.sp?{school:c.sp.sc}:{}),...(ref?{ref}:{})});toast("Sent ✔ The admin will confirm your payment");
     if(ADMIN_PHONE&&!c.sp)setTimeout(()=>{if(confirm("Also send the admin an SMS about your payment?"))location.href=smsHref(ADMIN_PHONE,`JOW: I have paid KSh ${feeFor(c.kind)} (${kindName(c.kind)} access). Name: ${c.name}. M-Pesa code: ${mpesa}.`);},300);
     needPay(c.kind,c.dbx,c.uid,c.name,c.back);}
   catch(e){toast("Could not send: "+e.message,1);}
@@ -1649,7 +1686,7 @@ function schoolPlanBox(){
   <p class="muted">Pay by M-Pesa to <b>${esc(MPESA_PAY_TO||"the admin")}</b>, then paste the M-Pesa SMS below.</p>
   <label>Your phone number<input id="spph" type="tel" maxlength="15" placeholder="07XXXXXXXX"></label>
   <label>M-Pesa SMS or code<textarea id="spmc" rows="3" style="min-height:70px" placeholder="Paste the M-Pesa SMS here, or type the code e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
-  <button onclick="sendSchoolPay()">Send school payment</button></div>`;
+  ${refField("spref")}<button onclick="sendSchoolPay()">Send school payment</button></div>`;
 }
 async function sendSchoolPay(){
   const st=S.staff;if(!st)return;
@@ -1658,7 +1695,8 @@ async function sendSchoolPay(){
   if(!/^[0-9+ ]{9,15}$/.test(phone))return toast("Enter your phone number",1);
   if(!codeOk(mpesa))return toast("Type the 10-character M-Pesa code from your payment SMS",1);
   if(amtLow("spmc",plan.price))return;
-  try{await db.ref("payReqs/"+S.user.uid).set({kind:"school",name:st.name+" ("+STAFF_ROLES[st.role].n+", "+schoolName(st.school)+")",phone,mpesa,amount:plan.price,terms:plan.terms,school:st.school,status:"pending",ts:Date.now()});
+  const ref=readRef("spref",phone);if(ref===false)return;
+  try{await db.ref("payReqs/"+S.user.uid).set({kind:"school",name:st.name+" ("+STAFF_ROLES[st.role].n+", "+schoolName(st.school)+")",phone,mpesa,amount:plan.price,terms:plan.terms,school:st.school,status:"pending",ts:Date.now(),...(ref?{ref}:{})});
     toast("Sent ✔ The admin will confirm the school payment");
     if(ADMIN_PHONE)setTimeout(()=>{if(confirm("Also send the admin an SMS about the school payment?"))location.href=smsHref(ADMIN_PHONE,`JOW: ${schoolName(st.school)} has paid KSh ${plan.price} for ${planName(plan.terms)}. M-Pesa code: ${mpesa}. Paid by ${st.name}.`);},300);
     S.schoolPayPending=true;schoolStaffHome();}
@@ -1669,37 +1707,39 @@ async function payReqsHtml(){
   const all=list(await get("payReqs").catch(()=>null)).filter(r=>r.status==="pending"&&!r.school).sort((a,b)=>b.ts-a.ts);
   if(!all.length)return"";
   return `<h3 class="sec">Parent, school staff & trader payments (${all.length})</h3>`+all.map(r=>`<div class="card unans"><b>${esc(r.name||"")}</b> <small>(${kindName(r.kind)})</small><p class="muted">📞 ${esc(r.phone)} · ${fmt(r.ts)}</p>
-  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesa)}</b> – check that you received KSh ${esc(r.amount)} with this code.</div>${dupWarn(r.mpesa,r.id)}
+  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesa)}</b> – check that you received KSh ${esc(r.amount)} with this code.</div>${dupWarn(r.mpesa,r.id)}${r.ref?`<p>🎁 Referred by <b>${esc(r.ref)}</b> – after confirming, you can reward them.</p>`:""}
   <button onclick="confirmPay('${r.id}')">${r.kind==="job"?"Payment received – publish the application":r.kind==="school"?`Payment received – activate the school for ${esc(planName(+r.terms||1))}`:`Payment received – give ${daysFor(r.kind)} days`}</button><button class="danger" onclick="rejectPay('${r.id}')">Not found</button></div>`).join("");
 }
 async function confirmSchoolPay(uid,r){
   const st=await get("schoolStaff/"+uid).catch(()=>null),sc=(st&&st.school)||r.school;if(!sc)return toast("School not found",1);
   const s=(await get("schools/"+sc))||{},until=Math.max(Date.now(),+s.paidUntil||0)+(+r.terms||1)*daysFor("parent")*864e5;
-  await db.ref().update({[`schools/${sc}/paidUntil`]:until,[`schools/${sc}/admin`]:uid,[`schools/${sc}/adminName`]:(st&&st.name)||r.name||"",[`schools/${sc}/lastMpesa`]:r.mpesa,[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now()});
+  const pr=payRec(uid,r,until);
+  await db.ref().update({[`schools/${sc}/paidUntil`]:until,[`schools/${sc}/admin`]:uid,[`schools/${sc}/adminName`]:(st&&st.name)||r.name||"",[`schools/${sc}/lastMpesa`]:r.mpesa,[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),...pr.u});
   await loadSchools();toast("School active until "+fmtDate(until)+" ✔");
-  const msg=`JOW: payment ${r.mpesa} for ${schoolName(sc)} is confirmed. JOW is free for all your teachers, parents and staff until ${fmtDate(until)}. You are the school admin: log in and open the "School admin" tab. ${siteLink()}`;
-  tabEl().innerHTML=`<div class="alert green">✅ ${esc(schoolName(sc))} is active until ${fmtDate(until)}. ${esc((st&&st.name)||"")} is the school admin.</div><div class="card"><a href="${smsHref(r.phone,msg)}"><button>📩 Tell them by SMS</button></a><button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
+  const msg=`JOW: payment ${r.mpesa} for ${schoolName(sc)} is confirmed (receipt ${pr.rc}). JOW is free for all your teachers, parents and staff until ${fmtDate(until)}. You are the school admin: log in and open the "School admin" tab. ${siteLink()}`;
+  tabEl().innerHTML=`<div class="alert green">✅ ${esc(schoolName(sc))} is active until ${fmtDate(until)}. ${esc((st&&st.name)||"")} is the school admin.</div><div class="card"><a href="${smsHref(r.phone,msg)}"><button>📩 Tell them by SMS</button></a>${recBtn(pr.rec)}${refBtn(uid,r)}<button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
 }
 async function confirmPay(uid){
   try{const r0=await get("payReqs/"+uid);if(r0&&r0.kind==="school")return await confirmSchoolPay(uid,r0);
-    if(r0&&r0.kind==="job"){await db.ref().update({[`jobPaid/${uid}`]:Date.now(),[`jobApps/${uid}/status`]:"open",[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now()});
-      toast("Application published ✔");tabEl().innerHTML=`<div class="alert green">✅ ${esc(r0.name)}'s job application is now visible to allowed schools.</div><div class="card"><a href="${smsHref(r0.phone,`JOW: your teaching job application is now open. Schools allowed by the admin can see it and will contact you. ${siteLink()}`)}"><button>📩 Tell them by SMS</button></a><button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;return;}const r=await get("payReqs/"+uid),a=await get("access/"+uid),from=Math.max(Date.now(),+(a&&a.until)||0),until=from+daysFor(r.kind)*864e5;
+    if(r0&&r0.kind==="job"){const pr=payRec(uid,r0);await db.ref().update({[`jobPaid/${uid}`]:Date.now(),[`jobApps/${uid}/status`]:"open",[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),...pr.u});
+      toast("Application published ✔");tabEl().innerHTML=`<div class="alert green">✅ ${esc(r0.name)}'s job application is now visible to allowed schools.</div><div class="card"><a href="${smsHref(r0.phone,`JOW: your teaching job application is now open (receipt ${pr.rc}). Schools allowed by the admin can see it and will contact you. ${siteLink()}`)}"><button>📩 Tell them by SMS</button></a>${recBtn(pr.rec)}<button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;return;}const r=await get("payReqs/"+uid),a=await get("access/"+uid),from=Math.max(Date.now(),+(a&&a.until)||0),until=from+daysFor(r.kind)*864e5;
     let old=null;if(r.kind==="trader")old=(await get("traderKeys/"+uid).catch(()=>null))||(a&&a.tkey)||null;
     const tkey=r.kind==="trader"?(old||genCode("TRD")):null;
     if(r.kind==="trader")return confirmTraderPay(uid,r,until,tkey,!old);
-    await db.ref().update({[`access/${uid}`]:{until,kind:r.kind,name:r.name||"",phone:r.phone||"",last:r.mpesa},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),...(r.kind==="trader"?{[`traderPaid/${uid}`]:until}:{})});
+    const pr=payRec(uid,r,until);
+    await db.ref().update({[`access/${uid}`]:{until,kind:r.kind,name:r.name||"",phone:r.phone||"",last:r.mpesa},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),...(r.kind==="trader"?{[`traderPaid/${uid}`]:until}:{}),...pr.u});
     toast("Access given until "+fmtDate(until)+" ✔");
-    tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} can use the app until ${fmtDate(until)}.</div><div class="card"><a href="${smsHref(r.phone,`JOW: your payment ${r.mpesa} has been confirmed. You can use the app until ${fmtDate(until)}. ${siteLink()}`)}"><button>📩 Tell them by SMS</button></a><button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
+    tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} can use the app until ${fmtDate(until)}.</div><div class="card"><a href="${smsHref(r.phone,`JOW: your payment ${r.mpesa} has been confirmed (receipt ${pr.rc}). You can use the app until ${fmtDate(until)}. ${siteLink()}`)}"><button>📩 Tell them by SMS</button></a>${recBtn(pr.rec)}${refBtn(uid,r)}<button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
   }catch(e){toast("Could not confirm: "+e.message,1);}
 }
 async function confirmTraderPay(uid,r,until,tkey,isNew){
   if(S.role!=="admin")return toast("Only the admin can create trader passkeys",1);
-  try{await db.ref().update({[`traderKeys/${uid}`]:tkey,[`access/${uid}`]:{until,kind:"trader",name:r.name||"",phone:r.phone||"",last:r.mpesa,tkh:await tkHash(uid,tkey)},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),[`traderPaid/${uid}`]:until});
+  try{const pr=payRec(uid,r,until);await db.ref().update({[`traderKeys/${uid}`]:tkey,[`access/${uid}`]:{until,kind:"trader",name:r.name||"",phone:r.phone||"",last:r.mpesa,tkh:await tkHash(uid,tkey)},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),[`traderPaid/${uid}`]:until,...pr.u});
     await db.ref(`traders/${uid}/key`).set(tkey).catch(()=>{}); /* the trader's shop then opens without typing the passkey */
     toast("Trader confirmed until "+fmtDate(until)+" ✔");
-    const msg=`Hello ${r.name}, your JOW Learning Services payment ${r.mpesa} is confirmed. Your trader passkey is: ${tkey}\nLog in at ${siteLink()} with your phone number and password, then type this passkey. Your items are listed until ${fmtDate(until)}.`;
+    const msg=`Hello ${r.name}, your JOW Learning Services payment ${r.mpesa} is confirmed (receipt ${pr.rc}). Your trader passkey is: ${tkey}\nLog in at ${siteLink()} with your phone number and password, then type this passkey. Your items are listed until ${fmtDate(until)}.`;
     tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name)} is listed until ${fmtDate(until)}.</div><div class="card"><p>Trader passkey${isNew?"":" (same as before)"}:</p><p style="font-size:1.4em;letter-spacing:2px"><b>${esc(tkey)}</b></p>
-    <a href="${smsHref(r.phone,msg)}"><button>📩 Send passkey by SMS</button></a><button class="ghost" onclick='copyText(${JSON.stringify(msg).replace(/'/g,"&#39;")})'>Copy message</button><button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
+    <a href="${smsHref(r.phone,msg)}"><button>📩 Send passkey by SMS</button></a><button class="ghost" onclick='copyText(${JSON.stringify(msg).replace(/'/g,"&#39;")})'>Copy message</button>${recBtn(pr.rec)}${refBtn(uid,r)}<button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
   }catch(e){toast("Could not confirm: "+e.message,1);}
 }
 async function rejectPay(uid){if(!confirm("Mark this payment as not found?"))return;await db.ref(`payReqs/${uid}/status`).set("rejected");staffHome("requests");}
@@ -1798,7 +1838,7 @@ async function schoolStaffHome(){
   const st=S.staff;await loadSchools().catch(()=>{});
   if(sessionStorage.getItem("jowGo")==="hire"){sessionStorage.removeItem("jowGo");if(st.role!=="bursar")S.stab="hire";}
   if(await needPay("staff",db,S.user.uid,st.name+" ("+STAFF_ROLES[st.role].n+", "+schoolName(st.school)+")","schoolStaffHome()"))return;
-  render(`<div class="card"><h2>${esc(st.name)}</h2><p class="muted">${esc(STAFF_ROLES[st.role].n)} · ${esc(schoolName(st.school))}${S.access&&S.access.bySchool?` · ✅ school paid until ${fmtDate(+S.access.until)}${isSchoolAdmin()?" · 🏫 you are the school admin":""}`:S.access&&STAFF_FEE?` · ✅ paid until ${fmtDate(+S.access.until)}`:""}</p>${bellButton()}<button class="ghost" onclick="leadGuide('schoolStaffHome()')">🏅 Leadership and management skills</button><button class="ghost" onclick="staffDuties('schoolStaffHome()')">👔 Roles of school staff</button><button class="ghost" onclick="phoneGuide('schoolStaffHome()')">📱 Phone skills guide for parents (print for meetings)</button><button class="ghost" onclick="moeGuide('staff','schoolStaffHome()')">📜 What the Ministry requires of school management</button><button class="ghost" onclick="rulesHub('schoolStaffHome()')">📏 School rules${rulesCanEdit()?" – post / edit":""}</button><div id="saBox"></div>
+  render(`<div class="card"><h2>${esc(st.name)}</h2><p class="muted">${esc(STAFF_ROLES[st.role].n)} · ${esc(schoolName(st.school))}${S.access&&S.access.bySchool?` · ✅ school paid until ${fmtDate(+S.access.until)}${isSchoolAdmin()?" · 🏫 you are the school admin":""}`:S.access&&STAFF_FEE?` · ✅ paid until ${fmtDate(+S.access.until)}`:""}</p>${bellButton()}<button class="ghost" onclick="calendarPage(S.staff.school,'schoolStaffHome()')">📅 School calendar${S.staff.role!=="bursar"?" – add dates":""}</button><button class="ghost" onclick="leadGuide('schoolStaffHome()')">🏅 Leadership and management skills</button><button class="ghost" onclick="staffDuties('schoolStaffHome()')">👔 Roles of school staff</button><button class="ghost" onclick="phoneGuide('schoolStaffHome()')">📱 Phone skills guide for parents (print for meetings)</button><button class="ghost" onclick="moeGuide('staff','schoolStaffHome()')">📜 What the Ministry requires of school management</button><button class="ghost" onclick="rulesHub('schoolStaffHome()')">📏 School rules${rulesCanEdit()?" – post / edit":""}</button><div id="saBox"></div>
   <details><summary class="muted">Change my password</summary><input id="newpc" type="password" placeholder="New password (6+ characters)"><button class="ghost" onclick="changePass()">Save password</button></details></div>
   ${(()=>{const T=(isSchoolAdmin()?[["sadmin","🏫 School admin"]]:[]).concat(st.role!=="bursar"?[["school","Whole school"],["hire","💼 Hire teachers"]]:[]).concat([["ld","Learner data"]],st.role!=="bursar"?[["booklet","Booklets"]]:[],[["notices","📢 Messages"],["pmsgs",`💬 Parent messages<span id="bdg_off"></span>`],["market",`🛒 Market<span class="bdg_mk"></span>`]]);if(!S.stab&&st.role!=="bursar")S.stab="school";if(!T.find(x=>x[0]===S.stab))S.stab="ld";return `<div class="tabs">${T.map(([k,n])=>`<button class="${S.stab===k?"on":""}" onclick="S.stab='${k}';schoolStaffHome()">${n}</button>`).join("")}</div>`;})()}<div id="tab"></div>`);
   if(S.stab==="sadmin")tabSchoolAdmin();else if(S.stab==="hire")tabHire();else if(S.stab==="booklet")tabBooklets();else if(S.stab==="notices")tabNotices();else if(S.stab==="market")tabMarket();else if(S.stab==="pmsgs")tabParentMsgs();else if(S.stab==="school")tabSchool();else tabLearnerData();
@@ -2079,7 +2119,8 @@ async function saConfirmParent(uid){
   const sc=S.staff.school;
   try{const r=await get("payReqs/"+uid);if(!r||r.school!==sc)return toast("Not found",1);
     const a=await get("access/"+uid).catch(()=>null),until=Math.max(Date.now(),+(a&&a.until)||0)+daysFor("parent")*864e5;
-    await db.ref().update({[`access/${uid}`]:{until,kind:"parent",name:r.name||"",phone:r.phone||"",last:r.mpesa,school:sc},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now()});
+    const pr=payRec(uid,r,until,schoolName(sc));
+    await db.ref().update({[`access/${uid}`]:{until,kind:"parent",name:r.name||"",phone:r.phone||"",last:r.mpesa,school:sc},[`payReqs/${uid}/status`]:"approved",[`payReqs/${uid}/approvedAt`]:Date.now(),...pr.u});
     toast("Parent can use JOW until "+fmtDate(until)+" ✔");tabSchoolAdmin();
   }catch(e){toast("Could not confirm: "+e.message,1);}
 }
@@ -2190,7 +2231,8 @@ async function classList(sc,g){
   Object.entries(roster).forEach(([id,l])=>{
     if(String(l.grade)!==clsGrade(g))return;
     if(learnerCls(l)!==String(g)){if(streamed&&!l.stream&&!out[id])S.unassigned.push(Object.assign({id},l));return;}
-    if(!out[id]){out[id]={id,name:l.name,app:true};sync[`learnerData/${sc}/${g}/${id}/name`]=l.name;sync[`booklet/${sc}/${g}/${id}/info/name`]=l.name;}else out[id].app=true;});
+    if(!out[id]){out[id]={id,name:l.name,app:true};sync[`learnerData/${sc}/${g}/${id}/name`]=l.name;sync[`booklet/${sc}/${g}/${id}/info/name`]=l.name;}else out[id].app=true;
+    if(l.code)out[id].lcode=l.code;});
   if(Object.keys(sync).length&&(S.role==="admin"||S.role==="teacher"))db.ref().update(sync).catch(()=>{});
   return Object.values(out).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
 }
@@ -2204,7 +2246,7 @@ function tabLearnerData(){
   loadLD();
 }
 async function loadLD(){
-  const el=byId("ldlist"),sc=ldSchool(),{g,t}=S.ld;
+  const el=document.getElementById("ldlist"),sc=ldSchool(),{g,t}=S.ld;
   if(!sc){el.innerHTML="<div class='card'>No schools yet.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -2216,7 +2258,7 @@ async function loadLD(){
     <p class="muted">Fee structure ${termName(t)}: <b>${fsT?ksh(fsT):"not set"}</b>${canFees()?` <button class="ghost" onclick="feeStructureView()">${fsT?"Edit":"Set"} fee structure</button>`:""}</p>
     <table><tr><td>Total payable (incl. arrears)</td><td class="r">${ksh(due)}</td></tr><tr><td>Collected this term</td><td class="r">${ksh(paid)}</td></tr><tr class="tot"><td>Outstanding</td><td class="r">${ksh(due-paid)}</td></tr></table>
     <p class="muted">${clear} fully paid · <span class="bad">${owing} with a balance</span></p>
-    <button class="ghost" onclick="feeRegister()">🖨 Fee register / defaulters list</button><button class="ghost" onclick="classRecords()">🖨 Class records</button>
+    <button class="ghost" onclick="feeRegister()">🖨 Fee register / defaulters list</button><button class="ghost" onclick="classRecords()">🖨 Class records</button><button class="ghost" onclick="idCards()">🪪 Learner ID cards</button>
     ${L.length?`<table><tr><th>Name</th><th>NEMIS</th><th>Sex</th><th>Age</th><th class="r">Fee balance</th></tr>${L.map(x=>{return `<tr${sv&&sv.id===x.id?' style="background:#dcfce7"':""}><td><a href="#" onclick="ldDetail('${x.id}');return false"><b>${esc(x.name)}</b></a></td><td>${esc(x.nemis||"—")}</td><td>${esc(x.gender?x.gender.charAt(0):"—")}</td><td>${ageOf(x.dob)||"—"}</td><td class="r ${x._f.bal>0?"bad":"ok"}">${x._f.active&&(x._f.total||x._f.paid)?ksh(x._f.bal):"—"}</td></tr>`;}).join("")}</table>`:"<p class='muted'>No learners yet.</p>"}</div>
     ${S.unassigned.length&&canProfile()?`<div class="card"><h3>Not in a stream yet (${S.unassigned.length})</h3><p class="muted">These Grade ${esc(clsGrade(g))} learners joined the app without choosing a stream.</p>${S.unassigned.map(l=>`<div class="q">${esc(nmA(l))} <button class="ghost" onclick="claimLearner('${l.id}')">Add to ${esc(clsName(g))}</button></div>`).join("")}</div>`:""}
     ${canProfile()?`<div class="card"><h3>Add a learner</h3><p class="muted">For learners who do not use the app. Learners who join the app appear here by themselves.</p><label>Full name<input id="ldn" maxlength="60"></label><label>NEMIS / UPI number<input id="ldne" maxlength="20" autocapitalize="characters"></label>
@@ -2325,12 +2367,13 @@ const VOTE_HEADS=["Tuition","Lunch","Activity","Assessment / exams","Development
 function fsRowsFromDom(){return Array.from(document.querySelectorAll(".fsrow")).map(r=>({n:r.querySelector(".fsn").value.trim(),a:Math.round(+r.querySelector(".fsa").value||0)}));}
 async function feeStructureView(rows){
   const sc=ldSchool(),gr=clsGrade(S.ld.g),t=S.ld.t;
-  if(!rows){const str=await loadStr(sc,gr);rows=list((str[t]||{}).items).sort((a,b)=>(+a.o||0)-(+b.o||0)).map(i=>({n:i.n,a:+i.a||0}));if(!rows.length)rows=[{n:"",a:0}];}
+  if(!rows){S.fsDue=null;const str=await loadStr(sc,gr);rows=list((str[t]||{}).items).sort((a,b)=>(+a.o||0)-(+b.o||0)).map(i=>({n:i.n,a:+i.a||0}));if(!rows.length)rows=[{n:"",a:0}];}
   const tot=sumA(rows);
   tabEl().innerHTML=`<button class="back" onclick="${S.role==="staff"?"schoolStaffHome()":"staffHome('ldata')"}">← Learner data</button>
   <div class="card"><h3>Fee structure · Grade ${esc(gr)} · ${termName(t)}</h3><p class="muted">${esc(schoolName(sc))}. This applies to every Grade ${esc(gr)} learner in all streams. Bursaries and extra charges for one learner are added on that learner's page.</p>
   ${rows.map((r,i)=>`<div class="q fsrow" style="display:flex;gap:6px;align-items:center"><input class="fsn" style="flex:2" maxlength="40" placeholder="Vote head, e.g. Lunch" value="${esc(r.n)}"><input class="fsa" style="flex:1" type="number" min="0" inputmode="numeric" placeholder="KSh" value="${r.a||""}"><button class="danger" style="margin:0" onclick="feeStructureView(fsRowsFromDom().filter((_,k)=>k!==${i}))">✕</button></div>`).join("")}
   <p><b>Total per learner: ${ksh(tot)}</b></p>
+  <label>📅 Fees due by (optional – parents with a balance get reminders)<input id="fsdue" type="date" value="${esc(S.fsDue!=null?S.fsDue:((((await loadStr(sc,gr))[t])||{}).due||""))}" onchange="S.fsDue=this.value"></label>
   <button class="ghost" onclick="feeStructureView(fsRowsFromDom().concat([{n:'',a:0}]))">+ Add a vote head</button>
   <p class="muted">Quick add: ${VOTE_HEADS.map(v=>`<a href="#" onclick="feeStructureView(fsRowsFromDom().filter(r=>r.n||r.a).concat([{n:'${v}',a:0}]));return false">${v}</a>`).join(" · ")}</p>
   <button class="ghost" onclick="copyPrevStructure()">Copy from the previous term</button>
@@ -2347,7 +2390,8 @@ async function saveStructure(){
   if(rows.some(r=>!(r.a>0)))return toast("Every vote head needs an amount above 0",1);
   const sc=ldSchool(),gr=clsGrade(S.ld.g),t=S.ld.t,items={};rows.forEach((r,i)=>items["i"+i]={n:r.n,a:r.a,o:i});
   if(!confirm(`Save ${ksh(sumA(rows))} per learner for all Grade ${gr} learners for ${termName(t)}?`))return;
-  try{await db.ref(`feeStructure/${sc}/${gr}/${t}`).set({items,by:S.teacher.name,ts:Date.now()});delete S.strCache[sc+"|"+gr];toast("Fee structure saved ✔");S.role==="staff"?schoolStaffHome():staffHome("ldata");}
+  const due=(document.getElementById("fsdue")||{}).value||"";S.fsDue=null;
+  try{await db.ref(`feeStructure/${sc}/${gr}/${t}`).set(Object.assign({items,by:S.teacher.name,ts:Date.now()},due?{due}:{}));delete S.strCache[sc+"|"+gr];toast("Fee structure saved ✔");S.role==="staff"?schoolStaffHome():staffHome("ldata");}
   catch(e){toast("Could not save: "+e.message,1);}
 }
 function classRecords(){
@@ -2383,7 +2427,7 @@ function tabNotices_old(){
   loadNotices();
 }
 async function loadNotices_old(){
-  const el=byId("ntlist"),sc=ntSchool();
+  const el=document.getElementById("ntlist"),sc=ntSchool();
   try{const L=list(await get("notices/"+sc)).sort((a,b)=>b.ts-a.ts);
     el.innerHTML=L.map(n=>`<div class="card"><p class="muted">${esc(n.type)} · ${fmt(n.ts)} · ${esc(n.by||"")}</p><b>${esc(n.title)}</b>${n.date?` <small>(${esc(n.date)})</small>`:""}<p style="white-space:pre-wrap">${esc(n.body)}</p>${S.role==="admin"||n.byUid===S.user.uid?`<button class="danger" onclick="delNotice('${n.id}')">Delete</button>`:""}</div>`).join("")||"<div class='card muted'>No information sent yet.</div>";}
   catch(e){el.innerHTML=`<div class="card bad">Could not load: ${esc(e.message)}</div>`;}
@@ -2412,7 +2456,7 @@ function tabClasswork(){
   loadCw();
 }
 async function loadCw(){
-  const el=byId("cwlist"),sc=cwSchool(),c=S.cw.c;if(!sc||!c){el.innerHTML="";return;}
+  const el=document.getElementById("cwlist"),sc=cwSchool(),c=S.cw.c;if(!sc||!c){el.innerHTML="";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{const d=(await get(`classwork/${sc}/${c}`))||{},by={};
     Object.entries(d).forEach(([lid,es])=>Object.entries(es||{}).forEach(([id,e])=>{(by[id]=by[id]||Object.assign({id,n:0,sum:0},e));if(e.m!==""&&e.m!=null){by[id].n++;by[id].sum+=+e.m;}}));
@@ -2482,7 +2526,7 @@ async function tabSchool(){
   <div class="card"><h3>By class</h3><table><tr><th>Class</th><th class="r">Learners</th><th class="r">Collected</th><th class="r">Balance</th><th class="r">Owing</th></tr>${body}</table><p class="muted">Tap a class to see its learners. Tap a learner to see everything: details, fees, rubrics, class work, homework, activity and booklet.</p></div>`;
 }
 function schoolSearch(){
-  const q=val("scq").toLowerCase(),el=byId("scres");if(q.length<2||!S.scv.data){el.innerHTML="";return;}
+  const q=val("scq").toLowerCase(),el=document.getElementById("scres");if(q.length<2||!S.scv.data){el.innerHTML="";return;}
   const hits=S.scv.data.rows.flatMap(r=>r.L).filter(x=>String(x.name||"").toLowerCase().includes(q)||String(x.nemis||"").toLowerCase().includes(q)).slice(0,20);
   el.innerHTML=hits.map(x=>`<div class="q"><a href="#" onclick="openLearnerFromSchool('${x._c}','${x.id}');return false"><b>${esc(x.name)}</b></a> <small class="muted">· ${esc(clsName(x._c))}${x.nemis?" · "+esc(x.nemis):""} · fees ${x._f.active&&(x._f.total||x._f.paid)?balText(x._f.bal):"—"}</small></div>`).join("")||"<p class='muted'>No learner found.</p>";
 }
@@ -2509,7 +2553,7 @@ function tabBooklets(){
   loadBkList();
 }
 async function loadBkList(){
-  const el=byId("bklist"),sc=bkSchool(),c=S.bkt.c;
+  const el=document.getElementById("bklist"),sc=bkSchool(),c=S.bkt.c;
   if(!sc||!c){el.innerHTML="<div class='card'>No classes yet.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -2645,7 +2689,7 @@ function tabRubrics(){
 }
 function rubSchool(){return S.role==="admin"?S.rub.sc:S.teacher.school;}
 async function loadRubricList(){
-  const el=byId("rblist"),sc=rubSchool(),{g,t}=S.rub;
+  const el=document.getElementById("rblist"),sc=rubSchool(),{g,t}=S.rub;
   if(!sc){el.innerHTML="<div class='card'>No schools yet.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -2792,7 +2836,7 @@ async function doParentLogin(){
     if(p.auth.currentUser&&e.code!=="auth/email-already-in-use")p.auth.signOut();
   }
 }
-async function parentHome(){
+async function parentHome(){S.pView="home";
   render(`<div class="card">Loading your child's reports…</div>`);
   try{
     const pu=pApp().auth.currentUser;
@@ -2812,10 +2856,12 @@ async function parentHome(){
       k.log=(await pGet(`learnerLog/${k.pc.school}/${k.learner}`).catch(()=>null))||{};
       k.roll=(await pGet(`roll/${k.pc.school}/${k.learner}`).catch(()=>null))||{};
       k.bk=(await pGet(`booklet/${k.pc.school}/${k.pc.cls||k.pc.grade}/${k.learner}`).catch(()=>null))||{};
-      S.pNotices=S.pNotices||{};if(!S.pNotices[k.pc.school])S.pNotices[k.pc.school]=list(await pGet("notices/"+k.pc.school).catch(()=>null)).sort((a,b)=>b.ts-a.ts);}
+      S.pNotices=S.pNotices||{};if(!S.pNotices[k.pc.school])S.pNotices[k.pc.school]=list(await pGet("notices/"+k.pc.school).catch(()=>null)).sort((a,b)=>b.ts-a.ts);
+      S.pCal=S.pCal||{};if(!S.pCal[k.pc.school])S.pCal[k.pc.school]=await calLoad(k.pc.school,pGet);}
     S.parentKids=kids;
-    render(`<div class="card"><h2>Parent page 👪</h2><p class="muted">Everything about your child in one place. Only you can see it.</p>${bellButton()}<button class="ghost" onclick="phoneGuide('parentHome()')">📱 Learn to use your phone (English / Kiswahili)</button><button class="ghost" onclick="parentGuide()">👪 Parenting guide – roles of a parent</button><button class="ghost" onclick="pathwaysHome('parent','parentHome()')">🧭 Senior School pathways</button><button class="ghost" onclick="parentEsd()">🌱 ESD – what parents need to know</button><button class="ghost" onclick="moeGuide('parent','parentHome()')">📜 What the Ministry requires of parents</button><button class="ghost" onclick="rulesParent()">📏 School rules for learners</button><button class="ghost" onclick="parentMarket()">🛒 School market – buy school items<span class="bdg_mk"></span></button>${S.access&&PARENT_FEE?`<p class="muted">✅ Paid access until ${fmtDate(+S.access.until)}</p>`:""}</div>
+    render(`<div class="card"><h2>Parent page 👪</h2><p class="muted">Everything about your child in one place. Only you can see it.</p>${bellButton()}<button onclick="engHome()">🇬🇧 Learn English – lessons in Kiswahili</button><button class="ghost" onclick="phoneGuide('parentHome()')">📱 Learn to use your phone (English / Kiswahili)</button><button class="ghost" onclick="parentGuide()">👪 Parenting guide – roles of a parent</button><button class="ghost" onclick="pathwaysHome('parent','parentHome()')">🧭 Senior School pathways</button><button class="ghost" onclick="parentEsd()">🌱 ESD – what parents need to know</button><button class="ghost" onclick="moeGuide('parent','parentHome()')">📜 What the Ministry requires of parents</button><button class="ghost" onclick="rulesParent()">📏 School rules for learners</button><button class="ghost" onclick="parentMarket()">🛒 School market – buy school items<span class="bdg_mk"></span></button>${S.access&&PARENT_FEE?`<p class="muted">✅ Paid access until ${fmtDate(+S.access.until)}</p>`:""}</div>
     ${kids.map(k=>k.stopped?`<div class="card bad">One parent code has been stopped by the class teacher. Ask the teacher for a new code.</div>`:childCard(k)).join("")||"<div class='card'>No child linked yet.</div>"}
+    ${uniq(kids.filter(k=>!k.stopped).map(k=>k.pc.school)).map(sc=>{const k=kids.find(x=>!x.stopped&&x.pc.school===sc);return `<button class="ghost" onclick="calendarPage('${sc}','parentHome()',pGet,${esc(JSON.stringify(k.pc.schoolName||""))})">📅 School calendar${kids.filter(x=>!x.stopped).length>1?" – "+esc(k.pc.schoolName||""):""}</button>`;}).join("")}
     <div class="card"><details><summary class="muted">Add another child (new parent code)</summary><input id="pcode2" autocapitalize="characters" placeholder="PAR-XXXX-XXXX"><button class="ghost" onclick="addChild()">Add child</button></details></div>`);
     startParentWatch();startParentOfficeWatch();startBuyerWatch();
   }catch(e){render(`<div class="card bad">Could not load: ${esc(e.message)}</div><button onclick="parentHome()">Try again</button>`);}
@@ -2828,7 +2874,10 @@ function rollWeek(k){const R=k.roll||{},ds=lastDays(7).filter(d=>R[d]);if(!ds.le
 function childCard(k){
   const x=k.info||{},f=k.info?feeCalc(x,termNow(),k.str):null,bk=bkEntries(k),wait=bk.filter(e=>!(e.parent&&e.parent.reply)).length;
   const att=lastDays(7).filter(d=>(k.log.att||{})[d]).length,r=k.reps[0],nt=(S.pNotices[k.pc.school]||[]).filter(n=>(!n.to||String(n.to).includes("p"))&&Date.now()-n.ts<14*864e5).length;
+  const due=f?feeDue(k,f):null,tr=(k.roll||{})[today()],nx=((S.pCal||{})[k.pc.school]||[]).find(e=>(e.end||e.date)>=today());
   return `<div class="card" style="border-top:5px solid var(--g)"><h3 style="margin-top:0">${esc(k.pc.name)}</h3>
+  ${tr&&tr.s==="A"?`<div class="alert red">❌ <b>Absent today</b> – marked by the class teacher. Tap 💬 Chat with teacher if you need to explain.</div>`:""}
+  ${due?`<div class="alert ${due.days<0?"red":"amber"}">💰 <b>Fee reminder:</b> balance ${ksh(f.bal)} ${due.days<0?`was due on ${esc(due.txt)}`:due.days===0?"is due today":`is due by ${esc(due.txt)} (${due.days} day${due.days===1?"":"s"} left)`}.</div>`:""}
   <p class="muted">${esc(clsName(k.pc.cls||k.pc.grade))} · ${esc(k.pc.schoolName||"")}${x.dob?" · Age "+ageOf(x.dob):""}${x.nemis?" · NEMIS "+esc(x.nemis):""}</p>
   <table>
   <tr><td>💰 Fee balance</td><td class="r">${f&&f.active&&(f.total||f.paid)?balText(f.bal):"Not entered yet"}</td></tr>
@@ -2839,11 +2888,12 @@ function childCard(k){
   <tr><td>🏫 In school today</td><td class="r">${rollTxt((k.roll||{})[today()])}</td></tr>
   <tr><td>🏫 In school (last 7 days)</td><td class="r">${rollWeek(k)}</td></tr>
   <tr><td>📅 Used the revision app</td><td class="r">${att} of the last 7 days</td></tr>
-  <tr><td>📢 New school information</td><td class="r">${nt}</td></tr></table>
+  <tr><td>📢 New school information</td><td class="r">${nt}</td></tr>
+  <tr><td>📅 Next school event</td><td class="r">${nx?esc(calWhen(nx))+" · "+esc(nx.title):"None set"}</td></tr></table>
   <div class="grid" style="margin-top:10px">${P_SECS.map(([s,n])=>`<button class="tile" style="padding:10px;font-size:14px" onclick="parentChild('${k.learner}','${s}')">${n}</button>`).join("")}</div></div>`;
 }
 async function parentChild(learner,sec){
-  const k=S.parentKids.find(x=>x.learner===learner);if(!k)return parentHome();
+  const k=S.parentKids.find(x=>x.learner===learner);if(!k)return parentHome();S.pView="child";
   const sc=k.pc.school,cls=k.pc.cls||k.pc.grade,x=k.info||{};S.pSec={learner,sec};
   const head=`<button class="back" onclick="parentHome()">← Parent page</button><div class="card"><h2>${esc(k.pc.name)}</h2><p class="muted">${esc(clsName(cls))} · ${esc(k.pc.schoolName||"")}</p>
   <div class="tabs">${P_SECS.map(([s,n])=>`<button class="${s===sec?"on":""}" onclick="parentChild('${learner}','${s}')">${n}</button>`).join("")}</div></div>`;
@@ -3425,14 +3475,15 @@ function markQuiz(i){
   saveQuizResult(i,score,qs.length);
 }
 async function saveQuizResult(i,score,total){
-  const L=S.learner,tp=S.topics;if(!L||!tp||!S.user||!total)return;
+  const L=S.learner,tp=S.topics,uid=(S.user&&S.user.uid)||(offGet(OFF_L)||{}).uid;if(!L||!tp||!uid||!total)return;
   const t=tp.list[i],key=fbKey(tp.sid+"_"+tp.g+"_"+(t.id||t.substrand));
-  const path=`learnerLog/${L.schoolId}/${S.user.uid}/quiz/${key}`;
-  S.myQuiz=S.myQuiz||{};let old=S.myQuiz[key]||null;
-  if(!old){try{old=await get(path);}catch(e){}}
+  const path=`learnerLog/${L.schoolId}/${uid}/quiz/${key}`;
+  S.myQuiz=S.myQuiz||{};let old=S.myQuiz[key]||(offGet(OFF_Q)||{})[path]||null;
+  if(!old&&navigator.onLine&&!S.offline){try{old=await withTimeout(get(path),6000);}catch(e){}}
   const rec={sid:tp.sid,g:String(tp.g),title:t.substrand||"",score,total,best:Math.max(score,(old&&old.best)||0),tries:((old&&old.tries)||0)+1,ts:Date.now()};
-  S.myQuiz[key]=rec;
-  try{await db.ref(path).set(rec);}catch(e){}
+  S.myQuiz[key]=rec;offQueue(path,rec);
+  if(S.offline||!navigator.onLine)return;
+  try{await withTimeout(db.ref(path).set(rec),20000);const q=offGet(OFF_Q)||{};delete q[path];offSet(OFF_Q,q);}catch(e){}
 }
 function quizCardHtml(q){
   const L=Object.values(q||{}).filter(x=>x&&x.total).sort((a,b)=>(b.ts||0)-(a.ts||0));
@@ -3473,7 +3524,7 @@ function tabExams(){
 }
 function exSetSchool(v){S.ex.sc=v;S.ex.g=null;tabExams();}
 async function loadExams(){
-  const el=byId("exlist"),sc=exSchool(),{g,t}=S.ex;
+  const el=document.getElementById("exlist"),sc=exSchool(),{g,t}=S.ex;
   if(!sc||!g){el.innerHTML="<div class='card muted'>No class available.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   try{
@@ -3499,7 +3550,7 @@ async function examView(eid,sid){
     const [meta,rubs,rows]=await Promise.all([get(`rubrics/${sc}/${g}/_exams/${t}/${eid}`),get(`rubrics/${sc}/${g}`),classLearners(sc,g)]);
     if(!meta)return tabExams();
     sid=sid||(S.ex.eid===eid&&S.ex.sid)||SUBJECTS[0].id;
-    Object.assign(S.ex,{eid,sid,meta,rows,mk:{}});
+    Object.assign(S.ex,{eid,sid,meta,rows,mk:{},rubs});
     rows.forEach(r=>{S.ex.mk[r.id]=((((rubs||{})[r.id]||{})[t]||{}).exams||{})[eid]||{};});
     const filled=s=>rows.filter(r=>(S.ex.mk[r.id].m||{})[s]!=null).length,isRem=sid==="_rem";
     T.innerHTML=`<button class="back" onclick="staffHome('exams')">← Exams</button>
@@ -3508,7 +3559,7 @@ async function examView(eid,sid){
     ${rows.length?`<table><tr><th>Learner</th><th>${isRem?"Comment to the parent":"Mark (out of "+esc(meta.out)+")"}</th></tr>${rows.map(r=>{const x=S.ex.mk[r.id];return `<tr><td>${esc(r.name)}</td><td>${isRem?`<input id="exr_${r.id}" maxlength="300" value="${esc(x.rem||"")}" placeholder="e.g. Good improvement in Maths">`:`<input id="exm_${r.id}" type="number" inputmode="decimal" min="0" max="${esc(meta.out)}" style="width:90px" value="${(x.m||{})[sid]??""}" placeholder="—">`}</td></tr>`;}).join("")}</table>
     <button onclick="saveExamMarks()">Save</button>`:"<p class='muted'>No learners in this class yet.</p>"}
     <p class="muted">Leave a box empty if the learner did not sit that paper.</p></div>
-    <div class="card"><button class="ghost" onclick="examSummary()">📊 Results summary and positions</button>
+    <div class="card"><button class="ghost" onclick="examSummary()">📊 Results summary and positions</button><button class="ghost" onclick="examAnalysis()">📈 Class analysis – strong and weak areas</button>
     <button onclick="publishExam()">${meta.pub?"📤 Publish again (update parents)":"📤 Publish to parents"}</button>
     ${S.role==="admin"||meta.byUid===S.user.uid?`<button class="danger" onclick="delExam()">Delete this exam</button>`:""}</div>`;
   }catch(e){T.innerHTML=`<div class="card bad">Could not load: ${esc(e.message)}</div>`;}
@@ -3647,7 +3698,7 @@ function tabChats(){
 }
 function chSetSchool(v){S.ch.sc=v;S.ch.c=null;tabChats();}
 async function loadChatList(){
-  const el=byId("chlist"),sc=chSchool(),c=S.ch.c;if(!sc||!c){el.innerHTML="<div class='card muted'>No class available.</div>";return;}
+  const el=document.getElementById("chlist"),sc=chSchool(),c=S.ch.c;if(!sc||!c){el.innerHTML="<div class='card muted'>No class available.</div>";return;}
   el.innerHTML="<div class='card'>Loading…</div>";
   let all={},err=null;try{all=(await get(`chats/${sc}/${c}`))||{};}catch(e){err=e;}
   const rows=await classLearners(sc,c).catch(()=>[]);
@@ -3664,9 +3715,35 @@ async function openChatStaff(sc,c,id){
 }
 function chatBoxHtml(title){
   return `<div class="card"><h3>💬 ${esc(title)}</h3>
-  <div id="chatmsgs" style="max-height:55vh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;background:#f8fafc;border-radius:10px"><p class="muted">Loading…</p></div>
+  <p class="muted" style="margin:0 0 4px;font-size:12px">🕔 Messages are deleted after ${MSG_DAYS} days.</p><div id="chatmsgs" style="max-height:55vh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;background:#f8fafc;border-radius:10px"><p class="muted">Loading…</p></div>
   <textarea id="chatin" maxlength="1000" placeholder="Type a message…" style="margin-top:8px"></textarea><button onclick="sendChat()">Send ➤</button>
   <p class="muted">This conversation is private between this learner's parent(s) and the class teacher. Please be respectful.</p></div>`;
+}
+/* ================= CHAT MESSAGES LAST 5 DAYS =================
+   Chat messages (parent–teacher, parent–school office, teacher–school office, buyer–trader) are deleted
+   5 days after they were sent. Whoever opens a chat removes its old messages; the admin's page also
+   clears all chats once a day. Market orders inside trader chats are kept. Notices, homework, results,
+   booklets and receipts are NOT chat messages and are never deleted by this. */
+const MSG_DAYS=5;
+function msgCut(){return Date.now()-MSG_DAYS*864e5;}
+function freshMsgs(v){const c=msgCut();return Object.values(v||{}).filter(m=>m&&(+m.ts>=c||m.order)).sort((a,b)=>a.ts-b.ts);}
+function pruneOld(D,base,v){const c=msgCut(),u={};Object.entries(v||{}).forEach(([k,m])=>{if(m&&+m.ts<c&&!m.order)u[k]=null;});if(Object.keys(u).length)D.ref(base+"/msgs").update(u).catch(()=>{});}
+async function adminChatSweep(force){
+  if(S.role!=="admin")return;let last=0;try{last=+localStorage.getItem("jowChatSweep")||0;}catch(e){}
+  if(!force&&Date.now()-last<864e5)return;
+  const c=msgCut(),u={};let n=0;
+  const walk=(root,depth,path,obj)=>{ /* depth = levels above the thread (the node that has msgs) */
+    Object.entries(obj||{}).forEach(([k,v])=>{if(!v||typeof v!=="object")return;const p=path+"/"+k;
+      if(depth>0)return walk(root,depth-1,p,v);
+      Object.entries(v.msgs||{}).forEach(([mk,m])=>{if(m&&+m.ts<c&&!m.order){u[p+"/msgs/"+mk]=null;n++;}});
+      if(v.meta&&+v.meta.lastTs<c&&v.meta.last)u[p+"/meta/last"]="";});};
+  try{
+    const [ch,tc,sc,st]=await Promise.all(["chats","tchats","schoolChats","staffChats"].map(k=>withTimeout(rawGet(k),120000).catch(()=>null)));
+    walk("chats",2,"chats",ch);walk("tchats",1,"tchats",tc);walk("schoolChats",2,"schoolChats",sc);walk("staffChats",2,"staffChats",st);
+    const ks=Object.keys(u);for(let i=0;i<ks.length;i+=400){const part={};ks.slice(i,i+400).forEach(k=>part[k]=u[k]);await db.ref().update(part);}
+    try{localStorage.setItem("jowChatSweep",String(Date.now()));}catch(e){}
+    if(force)toast(`Cleared ${n} chat message${n===1?"":"s"} older than ${MSG_DAYS} days ✔`);
+  }catch(e){if(force)toast("Could not clear: "+e.message,1);}
 }
 function chatDb(mode){return mode==="parent"?pApp().db:db;}
 function startChatLive(mode,sc,c,learner,name){
@@ -3674,7 +3751,7 @@ function startChatLive(mode,sc,c,learner,name){
   S.chat={mode,sc,c,learner,name,base,msgs:[]};
   const ref=D.ref(base+"/msgs").limitToLast(150);S.chat.ref=ref;
   const mref=D.ref(base+"/meta");S.chat.mref=mref;mref.on("value",s=>{if(S.chat&&S.chat.mref===mref){S.chat.meta=s.val()||{};paintChat();}},()=>{});
-  ref.on("value",snap=>{if(!S.chat||S.chat.ref!==ref)return;S.chat.msgs=Object.values(snap.val()||{}).sort((a,b)=>a.ts-b.ts);paintChat();markChatSeen();},
+  ref.on("value",snap=>{if(!S.chat||S.chat.ref!==ref)return;pruneOld(D,base,snap.val());S.chat.msgs=freshMsgs(snap.val());paintChat();markChatSeen();},
     err=>{const el=document.getElementById("chatmsgs");if(el)el.innerHTML=`<p class="bad">Could not open the chat: ${esc(err.message)}. The admin must add the new database rules.</p>`;});
 }
 function stopChatLive(){if(S.chat){if(S.chat.ref)S.chat.ref.off();if(S.chat.mref)S.chat.mref.off();}S.chat=null;}
@@ -3748,6 +3825,11 @@ function startParentWatch(){
     watchOn(pd.ref(`chats/${sc}/${cls}/${k.learner}/meta`),"value",s=>{const m=s.val()||{};k.chatMeta=m;const un=m.lastFrom==="t"&&m.lastTs>(m.pSeen||0);
       const el=document.getElementById("chatst_"+k.learner);if(el)el.innerHTML=un?`<span class="bad">● New message</span>`:m.lastTs?"Last: "+fmt(m.lastTs):"Tap 💬 to start";
       if(un&&m.lastTs>S.watchStart&&!(S.chat&&S.chat.learner===k.learner))alertUser("💬 Class teacher ("+first+")",m.last||"","c"+k.learner);});
+    watchOn(pd.ref(`roll/${sc}/${k.learner}`).orderByKey().limitToLast(1),"value",s=>{const v=s.val()||{},d=Object.keys(v)[0],r=v[d];if(!r||d!==today())return;k.roll=Object.assign(k.roll||{},{[d]:r});
+      const key="jow_abs_"+k.learner+"_"+d;let was=null;try{was=localStorage.getItem(key);}catch(e){}
+      if((r.s==="A"||r.s==="L")&&was!==r.s){try{localStorage.setItem(key,r.s);}catch(e){}alertUser(r.s==="A"?"❌ "+first+" was marked absent today":"⏰ "+first+" came late today","Marked by the class teacher. Tap 💬 Chat with teacher if you need to explain.","a"+k.learner);}});
+    {const f=k.info?feeCalc(k.info,termNow(),k.str):null,due=f?feeDue(k,f):null,key="jow_feer_"+k.learner+"_"+today();let was=null;try{was=localStorage.getItem(key);}catch(e){}
+      if(due&&due.days<=7&&!was){try{localStorage.setItem(key,"1");}catch(e){}setTimeout(()=>alertUser("💰 Fee reminder for "+first,`Balance ${ksh(f.bal)} ${due.days<0?"was due on "+due.txt:"due by "+due.txt}.`,"f"+k.learner),1500);}}
     const ek="ex_"+uid+"_"+k.learner;
     watchOn(pd.ref(`rubrics/${sc}/${cls}/${k.learner}`),"value",s=>{const reps=Object.entries(s.val()||{}).map(([t,r])=>Object.assign({t},r)),L=pubExams(reps),top=L.length?L[0].pub:0;
       k.exams=L;const seen=getSeen(ek);if(!seen){setSeen(ek,top||1);return;}
@@ -3770,7 +3852,7 @@ const MAX_ITEMS = 100;
 function feeFor(kind){return kind==="parent"?PARENT_FEE:kind==="trader"?TRADER_FEE:STAFF_FEE;}
 function stkAmount(kind){return kind==="parent"?PARENT_FEE:kind==="staff"?STAFF_FEE:kind==="trader"?TRADER_FEE:TEACHER_FEE;}
 function daysFor(kind){return kind==="trader"?TRADER_DAYS:(ACCESS_DAYS||120);}
-function kindName(k){return {parent:"parent",staff:"school staff",trader:"trader",school:"whole school",job:"teaching job application"}[k]||k;}
+function kindName(k){return {english:"English lessons",teacher:"teacher",parent:"parent",staff:"school staff",trader:"trader",school:"whole school",job:"teaching job application"}[k]||k;}
 function cleanPhone(v){let p=String(v||"").replace(/[^0-9]/g,"");if(p.startsWith("254"))p="0"+p.slice(3);if(/^[17]\d{8}$/.test(p))p="0"+p;return p;}
 function trEmail(phone){return "t"+phone+"@"+TRADER_DOMAIN;}
 
@@ -4039,7 +4121,7 @@ function buyerInfo(){if(S.inParent){const k=(S.parentKids||[])[0]||{pc:{}};retur
   const T=S.teacher||{};return {name:S.role==="admin"?"Admin":T.name||"Buyer",school:T.school?schoolName(T.school):"",role:S.role==="staff"?STAFF_ROLES[S.staff.role].n:S.role==="admin"?"Admin":"Teacher",phone:T.phone||""};}
 function tcBox(title){
   return `<div class="card"><h3>💬 ${esc(title)}</h3>
-  <div id="tcmsgs" style="max-height:55vh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;background:#f8fafc;border-radius:10px"><p class="muted">Loading…</p></div>
+  <p class="muted" style="margin:0 0 4px;font-size:12px">🕔 Messages are deleted after ${MSG_DAYS} days.</p><div id="tcmsgs" style="max-height:55vh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;background:#f8fafc;border-radius:10px"><p class="muted">Loading…</p></div>
   <textarea id="tcin" maxlength="1000" placeholder="Type a message…" style="margin-top:8px"></textarea><button onclick="sendTChat()">Send ➤</button>
   <p class="muted">Private between you and ${S.role==="trader"?"this buyer":"this trader"}. Agree on price, delivery and payment here. Check items before you pay.</p></div>`;
 }
@@ -4064,7 +4146,7 @@ function startTChat(tr,buyer,me,item,buyerName){
   S.tc={tr,buyer,me,base,item:item||null,biz:item?item.biz:(S.trader&&S.trader.biz)||"",buyerName:buyerName||"",msgs:[]};
   const ref=mDb().ref(base+"/msgs").limitToLast(150);S.tc.ref=ref;
   const mref=mDb().ref(base+"/meta");S.tc.mref=mref;mref.on("value",s=>{if(S.tc&&S.tc.mref===mref){S.tc.meta=s.val()||{};paintTChat();}},()=>{});
-  ref.on("value",snap=>{if(!S.tc||S.tc.ref!==ref)return;S.tc.msgs=Object.values(snap.val()||{}).sort((a,b)=>a.ts-b.ts);paintTChat();markTSeen();},
+  ref.on("value",snap=>{if(!S.tc||S.tc.ref!==ref)return;pruneOld(mDb(),base,snap.val());S.tc.msgs=freshMsgs(snap.val());paintTChat();markTSeen();},
     err=>{const el=document.getElementById("tcmsgs");if(el)el.innerHTML=`<p class="bad">Could not open the chat: ${esc(err.message)}. The admin must add the new database rules.</p>`;});
 }
 function stopTChat(){if(S.tc){if(S.tc.ref)S.tc.ref.off();if(S.tc.mref)S.tc.mref.off();}S.tc=null;}
@@ -4434,7 +4516,7 @@ function officeListHtml(k){
 }
 function ocBox(title){
   return `<div class="card"><h3>💬 ${esc(title)}</h3>
-  <div id="ocmsgs" style="max-height:55vh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;background:#f8fafc;border-radius:10px"><p class="muted">Loading…</p></div>
+  <p class="muted" style="margin:0 0 4px;font-size:12px">🕔 Messages are deleted after ${MSG_DAYS} days.</p><div id="ocmsgs" style="max-height:55vh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;background:#f8fafc;border-radius:10px"><p class="muted">Loading…</p></div>
   <textarea id="ocin" maxlength="1000" placeholder="Type a message…" style="margin-top:8px"></textarea><button onclick="sendOffice()">Send ➤</button>
   <p class="muted">Private between the parent(s) of this learner and this school office.</p></div>`;
 }
@@ -4448,7 +4530,7 @@ function startOffice(me,sc,o,learner,name,kind){
   stopOffice();kind=kind||"p";const D=(me==="p"&&kind==="p")?pApp().db:db,base=`${kind==="t"?"staffChats":"schoolChats"}/${sc}/${o}/${learner}`;
   S.oc={me,sc,o,learner,name,base,D,kind,msgs:[]};const ref=D.ref(base+"/msgs").limitToLast(150);S.oc.ref=ref;
   const mref=D.ref(base+"/meta");S.oc.mref=mref;mref.on("value",s=>{if(S.oc&&S.oc.mref===mref){S.oc.meta=s.val()||{};paintOffice();}},()=>{});
-  ref.on("value",snap=>{if(!S.oc||S.oc.ref!==ref)return;S.oc.msgs=Object.values(snap.val()||{}).sort((a,b)=>a.ts-b.ts);paintOffice();
+  ref.on("value",snap=>{if(!S.oc||S.oc.ref!==ref)return;pruneOld(D,base,snap.val());S.oc.msgs=freshMsgs(snap.val());paintOffice();
     D.ref(base+"/meta/"+(me==="p"?"pSeen":"sSeen")).set(Date.now()).catch(()=>{});if(me==="s"){S.offUnread=S.offUnread||{};S.offUnread[(kind==="t"?"t_":"")+learner]=false;paintBadges3();}},
     err=>{const el=document.getElementById("ocmsgs");if(el)el.innerHTML=`<p class="bad">Could not open the messages: ${esc(err.message)}. The admin must add the new database rules.</p>`;});
 }
@@ -4536,6 +4618,377 @@ async function learnerExamCheck(){
 }
 
 
+/* ================= ENGLISH LESSONS FOR PARENTS (KSh 75 a week) =================
+   Lessons live in engparents.js (loaded only when opened). Lesson 1 is free.
+   engPay/{uid}    = {name, phone, mpesa, amount, weeks, status, ts}   ← the parent writes, the admin confirms
+   engAccess/{uid} = {until, name, phone, last}                         ← the admin writes, the parent reads */
+const ENG_FEE=75,ENG_DAYS=7;
+let ENG_P=null;
+function loadEng(){if(window.JOW_ENG)return Promise.resolve(window.JOW_ENG);return ENG_P=ENG_P||new Promise((ok,bad)=>{const sc=document.createElement("script");sc.src="engparents.js?v=1";sc.onload=()=>ok(window.JOW_ENG||[]);sc.onerror=()=>{ENG_P=null;bad(new Error("Could not load the lessons. Check your internet and try again."));};document.head.appendChild(sc);});}
+function engUid(){return pApp().auth.currentUser.uid;}
+function engDone(){try{return JSON.parse(localStorage.getItem("jow_eng_done_"+engUid())||"{}");}catch(e){return {};}}
+function engMark(id,score,total){const d=engDone();d[id]={score,total,ts:Date.now()};try{localStorage.setItem("jow_eng_done_"+engUid(),JSON.stringify(d));}catch(e){}}
+async function engHome(){S.pView="eng";
+  render(`<div class="card">Loading lessons…</div>`);
+  let L,acc,pay;
+  try{[L,acc,pay]=await Promise.all([loadEng(),pGet("engAccess/"+engUid()).catch(()=>null),pGet("engPay/"+engUid()).catch(()=>null)]);}catch(e){return render(`<button class="back" onclick="parentHome()">← Parent page</button><div class="card bad">${esc(e.message)}</div>`);}
+  S.engAcc=acc;const paid=!!(acc&&+acc.until>Date.now()),done=engDone();
+  render(`<button class="back" onclick="parentHome()">← Parent page</button>
+  <div class="card"><h2>🇬🇧 Learn English</h2><p><b>Masomo ya Kiingereza kwa wazazi</b> – kila somo lina maneno, sentensi za kila siku na maana yake kwa Kiswahili, na maswali mafupi. Gusa 🔊 kusikia matamshi.</p>
+  ${paid?`<div class="alert green">✅ Paid until ${fmtDate(+acc.until)} · Umelipa hadi ${fmtDate(+acc.until)}</div>`:`<div class="alert amber">🎁 <b>Lesson 1 is free.</b> All 12 lessons: <b>KSh ${ENG_FEE} per week</b>. · Somo la 1 ni bure. Masomo yote: KSh ${ENG_FEE} kwa wiki.</div>`}
+  <p class="muted">${Object.keys(done).length} of ${L.length} lessons done · Umemaliza masomo ${Object.keys(done).length} kati ya ${L.length}</p></div>
+  <div class="card">${L.map((l,i)=>{const d=done[l.id],open=i===0||paid;return `<button class="topic" onclick="${open?`engLesson(${i})`:"engPayPage()"}"><b>${i+1}. ${esc(l.title)}</b> ${open?"":"🔒"}<br><small class="muted">${esc(l.sw)}${d?` · ✅ ${d.score}/${d.total}`:""}</small></button>`;}).join("")}</div>
+  ${paid?"":engPayBox(pay)}`);
+  if(pay&&pay.status==="pending")engWatch();
+}
+function engPayBox(pay){
+  if(pay&&pay.status==="pending")return `<div class="card"><div class="alert green">⏳ Payment <b>${esc(pay.mpesa)}</b> sent on ${fmt(pay.ts)}. The admin will confirm it soon, then the lessons open by themselves. · Malipo yametumwa – yatathibitishwa hivi karibuni.</div></div>`;
+  return `<div class="card" id="engpay"><h3>🔓 Open all lessons · Fungua masomo yote</h3>
+  ${pay&&pay.status==="rejected"?`<div class="alert red">The admin could not find payment code ${esc(pay.mpesa)}. Check it and send again. · Msimbo haukupatikana, angalia tena.</div>`:""}
+  <label>How many weeks? · Wiki ngapi?<select id="engw">${[1,2,4,8].map(w=>`<option value="${w}">${w} week${w>1?"s":""} – KSh ${ENG_FEE*w}</option>`).join("")}</select></label>
+  <p>Pay by M-Pesa to <b>${esc(MPESA_PAY_TO)}</b>, then paste the M-Pesa SMS here. · Lipa kwa M-Pesa, kisha bandika ujumbe wa M-Pesa hapa.</p>
+  <label>Your phone number · Namba yako ya simu<input id="engph" type="tel" maxlength="15" placeholder="07XXXXXXXX"></label>
+  <label>M-Pesa SMS or code · Ujumbe au msimbo wa M-Pesa<textarea id="engmc" rows="3" style="min-height:70px" placeholder="e.g. SLK4H2XY9Q"></textarea></label>${codeHint()}
+  <button onclick="engSendPay()">Send payment · Tuma malipo</button></div>`;
+}
+function engPayPage(){const el=document.getElementById("engpay");if(el){el.scrollIntoView({behavior:"smooth"});toast("Pay to open this lesson · Lipa ili kufungua somo hili");}else toast("Payment is being confirmed · Malipo yanathibitishwa");}
+async function engSendPay(){
+  const w=+val("engw")||1,amount=ENG_FEE*w,phone=val("engph"),mpesa=readCode("engmc");
+  if(!/^[0-9+ ]{9,15}$/.test(phone))return toast("Enter your phone number · Andika namba yako ya simu",1);
+  if(!codeOk(mpesa))return toast("Type the 10-character M-Pesa code · Andika msimbo wa herufi 10",1);
+  if(amtLow("engmc",amount))return;
+  const pu=pApp().auth.currentUser,name="Parent "+String(pu.email||"").split("@")[0].toUpperCase();
+  try{await pApp().db.ref("engPay/"+pu.uid).set({name,phone,mpesa,amount,weeks:w,status:"pending",ts:Date.now()});toast("Sent ✔ · Imetumwa");
+    if(ADMIN_PHONE)setTimeout(()=>{if(confirm("Also send the admin an SMS? · Tuma pia SMS kwa msimamizi?"))location.href=smsHref(ADMIN_PHONE,`JOW: I have paid KSh ${amount} for English lessons (${w} week${w>1?"s":""}). M-Pesa code: ${mpesa}. Phone: ${phone}.`);},300);
+    engHome();}catch(e){toast("Could not send: "+e.message,1);}
+}
+function engWatch(){if(S.engW)return;const ref=pApp().db.ref("engAccess/"+engUid()),h=ref.on("value",s=>{const a=s.val();if(a&&+a.until>Date.now()){ref.off("value",h);S.engW=null;toast("✅ Payment confirmed · Malipo yamethibitishwa");if(document.getElementById("engpay")||/Learn English/.test($app.textContent))engHome();}},()=>{});S.engW=true;}
+function engSay(t){try{const u=new SpeechSynthesisUtterance(t);u.lang="en-GB";u.rate=.85;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){toast("This phone cannot read aloud",1);}}
+function engShuffle(q,seed){const o=q[1].map((x,i)=>({x,i}));let r=seed;for(let i=o.length-1;i>0;i--){r=(r*9301+49297)%233280;const j=Math.floor(r/233280*(i+1));[o[i],o[j]]=[o[j],o[i]];}return o;}
+function engLesson(i){
+  const L=window.JOW_ENG||[],l=L[i];if(!l)return engHome();
+  if(i>0&&!(S.engAcc&&+S.engAcc.until>Date.now()))return engHome();
+  const sp=t=>`<button class="ghost" style="margin:0 6px 0 0;padding:2px 8px;width:auto" onclick='engSay(${JSON.stringify(t).replace(/'/g,"&#39;")})'>🔊</button>`;
+  S.engQ=l.quiz.map((q,n)=>engShuffle(q,(i+1)*31+n*7));
+  render(`<button class="back" onclick="engHome()">← All lessons · Masomo yote</button>
+  <div class="card"><p class="muted">Lesson ${i+1} of ${L.length} · Somo la ${i+1}</p><h2>${esc(l.title)}</h2><p><i>${esc(l.sw)}</i></p><p>${esc(l.intro)}</p></div>
+  <div class="card"><h3>📖 Words · Maneno</h3><table>${l.words.map(([e,k])=>`<tr><td>${sp(e)}<b>${esc(e)}</b></td><td>${esc(k)}</td></tr>`).join("")}</table></div>
+  <div class="card"><h3>🗣 Say it · Sema hivi</h3>${l.say.map(([e,k])=>`<div class="q">${sp(e)}<b>${esc(e)}</b><br><span class="muted">${esc(k)}</span></div>`).join("")}</div>
+  <div class="alert green">💡 ${esc(l.tip)}</div>
+  <div class="card"><h3>✏️ Quick quiz · Maswali</h3>${l.quiz.map((q,n)=>`<div class="q"><p><b>${n+1}. ${esc(q[0])}</b></p>${S.engQ[n].map(o=>`<label style="display:block"><input type="radio" name="eq${n}" value="${o.i}"> ${esc(o.x)}</label>`).join("")}</div>`).join("")}
+  <button onclick="engMarkQuiz(${i})">Check my answers · Sahihisha</button><div id="engres"></div></div>
+  ${i+1<L.length?`<button class="next" onclick="engLesson(${i+1})">Next lesson · Somo linalofuata: ${esc(L[i+1].title)} →</button>`:`<p class="center">🎉 You finished all the lessons! · Umemaliza masomo yote!</p>`}`);
+}
+function engMarkQuiz(i){
+  const l=window.JOW_ENG[i];let sc=0;
+  const rows=l.quiz.map((q,n)=>{const v=(document.querySelector(`input[name="eq${n}"]:checked`)||{}).value,ok=v!=null&&+v===q[2];if(ok)sc++;return `<li>${ok?"<span class='ok'>✓</span>":"<span class='bad'>✗</span>"} ${esc(q[1][q[2]])}</li>`;}).join("");
+  engMark(l.id,sc,l.quiz.length);
+  document.getElementById("engres").innerHTML=`<div class="alert ${sc===l.quiz.length?"green":"amber"}"><b>${sc} / ${l.quiz.length}</b> ${sc===l.quiz.length?"Excellent! · Hongera!":"Good try – read the lesson again. · Jaribu tena."}<ol>${rows}</ol></div>`;
+}
+/* admin: confirm English lesson payments */
+async function engPayHtml(){
+  const all=list(await get("engPay").catch(()=>null)).filter(r=>r.status==="pending").sort((a,b)=>b.ts-a.ts);if(!all.length)return "";
+  return `<h3 class="sec">🇬🇧 English lessons for parents (${all.length})</h3>`+all.map(r=>`<div class="card unans"><b>${esc(r.name||"Parent")}</b> <small>(${+r.weeks||1} week${(+r.weeks||1)>1?"s":""})</small><p class="muted">📞 ${esc(r.phone)} · ${fmt(r.ts)}</p>
+  <div class="alert amber">💰 M-Pesa code: <b style="letter-spacing:1px">${esc(r.mpesa)}</b> – check that you received KSh ${esc(r.amount)} with this code.</div>${dupWarn(r.mpesa,r.id)}
+  <button onclick="engConfirm('${r.id}')">Payment received – open ${+r.weeks||1} week${(+r.weeks||1)>1?"s":""}</button><button class="danger" onclick="engReject('${r.id}')">Not found</button></div>`).join("");
+}
+async function engConfirm(uid){
+  try{const r=await get("engPay/"+uid);if(!r)return;const a=await get("engAccess/"+uid).catch(()=>null),w=+r.weeks||1,until=Math.max(Date.now(),+(a&&a.until)||0)+w*ENG_DAYS*864e5;
+    const pr=payRec(uid,{kind:"english",name:r.name,phone:r.phone,mpesa:r.mpesa,amount:+r.amount||ENG_FEE*w},until);delete pr.u[`payReqs/${uid}/rc`];pr.rec.weeks=w;
+    await db.ref().update(Object.assign({[`engAccess/${uid}`]:{until,name:r.name||"",phone:r.phone||"",last:r.mpesa},[`engPay/${uid}/status`]:"approved",[`engPay/${uid}/approvedAt`]:Date.now(),[`engPay/${uid}/rc`]:pr.rc},pr.u));
+    toast("English lessons open until "+fmtDate(until)+" ✔");
+    tabEl().innerHTML=`<div class="alert green">✅ ${esc(r.name||"Parent")} can open all English lessons until ${fmtDate(until)}.</div><div class="card"><a href="${smsHref(r.phone,`JOW: your payment ${r.mpesa} for English lessons is confirmed (receipt ${pr.rc}). All lessons are open until ${fmtDate(until)}. Masomo yote yamefunguliwa. ${siteLink()}`)}"><button>📩 Tell them by SMS</button></a>${recBtn(pr.rec)}<button class="ghost" onclick="staffHome('requests')">Back to requests</button></div>`;
+  }catch(e){toast("Could not confirm: "+e.message,1);}
+}
+async function engReject(uid){if(!confirm("Mark this payment as not found?"))return;await db.ref(`engPay/${uid}/status`).set("rejected");staffHome("requests");}
+
+/* ================= KISWAHILI FOR PARENT PAGES =================
+   A switch in the top bar (parents only). Words shown on parent pages are changed into Kiswahili;
+   names, numbers, notes and messages typed by teachers stay as they were written. */
+function swOn(){try{return localStorage.getItem("jowLang")==="sw";}catch(e){return false;}}
+function toggleSw(){try{localStorage.setItem("jowLang",swOn()?"en":"sw");}catch(e){}topBar();
+  if(S.pView==="eng")engHome();else if(S.pView==="child"&&S.pSec&&S.pSec.learner)parentChild(S.pSec.learner,S.pSec.sec);else parentHome();}
+const SW_DICT=[
+["Everything about your child in one place. Only you can see it.","Kila kitu kuhusu mtoto wako mahali pamoja. Ni wewe tu unayeweza kukiona."],
+["Loading your child's reports…","Inapakia ripoti za mtoto wako…"],["Loading lessons…","Inapakia masomo…"],["Loading…","Inapakia…"],
+["Parent page 👪","Ukurasa wa mzazi 👪"],["← Parent page","← Ukurasa wa mzazi"],["Parent page","Ukurasa wa mzazi"],
+["🔔 Turn on notifications","🔔 Washa arifa"],
+["📱 Learn to use your phone (English / Kiswahili)","📱 Jifunze kutumia simu yako (Kiingereza / Kiswahili)"],
+["👪 Parenting guide – roles of a parent","👪 Mwongozo wa malezi – majukumu ya mzazi"],
+["🧭 Senior School pathways","🧭 Njia za masomo za Shule ya Upili"],["🌱 ESD – what parents need to know","🌱 Elimu ya maendeleo endelevu – mambo ya kujua"],
+["📜 What the Ministry requires of parents","📜 Wizara ya Elimu inavyotaka kutoka kwa wazazi"],["📏 School rules for learners","📏 Sheria za shule kwa wanafunzi"],
+["🛒 School market – buy school items","🛒 Soko la shule – nunua vifaa vya shule"],["📅 School calendar","📅 Kalenda ya shule"],
+["Paid access until","Umelipia hadi"],
+["One parent code has been stopped by the class teacher. Ask the teacher for a new code.","Msimbo mmoja wa mzazi umesimamishwa na mwalimu wa darasa. Muulize mwalimu msimbo mpya."],
+["No child linked yet.","Hakuna mtoto aliyeunganishwa bado."],["Add another child (new parent code)","Ongeza mtoto mwingine (msimbo mpya wa mzazi)"],["Add child","Ongeza mtoto"],
+["💬 Chat with teacher","💬 Ongea na mwalimu"],["🏫 Message the school","🏫 Tuma ujumbe shuleni"],["↩️ Reply to the school","↩️ Jibu shule"],["📄 Exam results","📄 Matokeo ya mitihani"],
+["💰 Fees & payments","💰 Karo na malipo"],["🙂 Behaviour & booklet","🙂 Tabia na kitabu cha mawasiliano"],["📈 Performance","📈 Maendeleo"],
+["📅 Daily activity","📅 Shughuli za kila siku"],["📝 Homework","📝 Kazi ya nyumbani"],["📚 Class work","📚 Kazi ya darasani"],["📢 School information","📢 Taarifa za shule"],
+["💰 Fee balance","💰 Salio la karo"],["📒 Booklet","📒 Kitabu cha mawasiliano"],["💬 Class teacher chat","💬 Mazungumzo na mwalimu"],["📄 Latest exam","📄 Mtihani wa mwisho"],
+["📈 Latest rubric","📈 Ripoti ya mwisho"],["🏫 In school today","🏫 Shuleni leo"],["🏫 In school (last 7 days)","🏫 Shuleni (siku 7 zilizopita)"],
+["📅 Used the revision app","📅 Alitumia programu ya marudio"],["📢 New school information","📢 Taarifa mpya za shule"],["📅 Next school event","📅 Tukio lijalo la shule"],
+["Not entered yet","Bado haijaingizwa"],["No entries yet","Hakuna maandishi bado"],["All answered ✓","Yote yamejibiwa ✓"],["waiting for your answer","yanasubiri jibu lako"],
+["Tap 💬 to start","Gusa 💬 kuanza"],["Not yet","Bado"],["Not marked yet","Bado hajasajiliwa"],["None set","Hakuna"],
+["Present","Yupo"],["Absent","Hayupo"],["Late","Amechelewa"],["school days","siku za shule"],["absent","hayupo"],[" late"," kuchelewa"],
+["of the last 7 days","kati ya siku 7 zilizopita"],
+["Absent today","Hayupo shuleni leo"],["– marked by the class teacher. Tap 💬 Chat with teacher if you need to explain.","– amesajiliwa na mwalimu wa darasa. Gusa 💬 Ongea na mwalimu kama unahitaji kueleza."],
+["Fee reminder:","Ukumbusho wa karo:"],["balance","salio"],["was due on","lilitakiwa kulipwa tarehe"],["is due today","linatakiwa kulipwa leo"],["is due by","linatakiwa kulipwa kabla ya"],["days left","siku zimebaki"],["day left","siku imebaki"],
+["Fully paid","Imelipwa yote"],["overpaid (carried forward)","umezidisha (itahamishiwa mbele)"],
+["Child's details","Taarifa za mtoto"],["School fees","Karo ya shule"],["Balance now","Salio sasa"],["Payable","Inayolipwa"],["Paid","Imelipwa"],["Balance","Salio"],["Statement","Taarifa"],["Term","Muhula"],
+["The school has not entered fee details yet.","Shule bado haijaingiza taarifa za karo."],
+["Other payments such as trips, uniform or transport, and any bursary, appear in each term's statement.","Malipo mengine kama ziara, sare au usafiri, na basari, yanaonekana kwenye taarifa ya kila muhula."],
+["Character and behaviour","Tabia na mwenendo"],["Performance:","Maendeleo:"],["Gender:","Jinsia:"],["Age:","Umri:"],
+["Latest booklet entries","Maandishi ya karibuni ya kitabu"],["📒 Open the daily booklet","📒 Fungua kitabu cha kila siku"],["· please reply","· tafadhali jibu"],["· replied ✓","· umejibu ✓"],
+["Rubric reports","Ripoti za tathmini"],["No rubric report yet.","Hakuna ripoti ya tathmini bado."],["Class teacher's notes","Maelezo ya mwalimu wa darasa"],
+["Last 14 days","Siku 14 zilizopita"],["In school","Shuleni"],["Revision app","Programu ya marudio"],
+["\"In school\" is the class register marked by the class teacher. \"Revision app\" shows the days your child revised on this app.","\"Shuleni\" ni daftari la mahudhurio la mwalimu wa darasa. \"Programu ya marudio\" inaonyesha siku mtoto wako alirudia masomo kwenye programu hii."],
+["Homework is done on the revision app with the learner's own login.","Kazi ya nyumbani hufanywa kwenye programu na akaunti ya mwanafunzi mwenyewe."],
+["No homework has been set for this class yet.","Hakuna kazi ya nyumbani iliyotolewa kwa darasa hili bado."],["Homework average","Wastani wa kazi ya nyumbani"],["Not done","Haijafanywa"],
+["No class work recorded yet.","Hakuna kazi ya darasani iliyorekodiwa bado."],["Class work average","Wastani wa kazi ya darasani"],
+["No information from the school yet.","Hakuna taarifa kutoka shuleni bado."],
+["Position in class:","Nafasi darasani:"],["Class teacher's comment:","Maoni ya mwalimu wa darasa:"],["Class teacher:","Mwalimu wa darasa:"],["Exam date:","Tarehe ya mtihani:"],
+["Learning area","Somo"],["Marks","Alama"],["Level","Kiwango"],["Total","Jumla"],["out of","kati ya"],
+["🖨 Print / Save as PDF","🖨 Chapisha / Hifadhi kama PDF"],["← Back","← Rudi"],
+["Chat with the class teacher","Ongea na mwalimu wa darasa"],["Send","Tuma"],["Type a message…","Andika ujumbe…"],
+["Pay to continue","Lipa ili kuendelea"],["Your access has ended","Muda wako umekwisha"],["Your phone number","Namba yako ya simu"],["M-Pesa SMS or code","Ujumbe au msimbo wa M-Pesa"],["Send payment code","Tuma msimbo wa malipo"],
+["Check again","Angalia tena"],
+["📅 Coming dates","📅 Tarehe zijazo"],["No coming dates yet.","Hakuna tarehe zijazo bado."],["The school will add them soon.","Shule itaziongeza hivi karibuni."],["Past dates","Tarehe zilizopita"],
+["🏫 Opening day","🏫 Siku ya kufungua"],["🏠 Closing day","🏠 Siku ya kufunga"],["📝 Exams","📝 Mitihani"],["👥 Meeting","👥 Mkutano"],["🎉 Holiday / half term","🎉 Likizo / nusu muhula"],["💰 Fees deadline","💰 Mwisho wa kulipa karo"],["⭐ Event","⭐ Tukio"],
+["🧾 My receipts","🧾 Risiti zangu"],["🕔 Messages are deleted after 5 days.","🕔 Ujumbe hufutwa baada ya siku 5."],["Open receipt","Fungua risiti"],["No receipts yet.","Hakuna risiti bado."]
+].sort((a,b)=>b[0].length-a[0].length);
+function swApply(root){
+  try{const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>{const p=n.parentNode;return p&&/^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName)||p&&p.closest&&p.closest(".msg,.bubble,.sheet td+td,[data-raw]")?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT;}}),nodes=[];
+    while(w.nextNode())nodes.push(w.currentNode);
+    nodes.forEach(n=>{let t=n.nodeValue;if(!t||!t.trim())return;const o=t;
+      for(const [e,k] of SW_DICT){if(e.length<12){if(t.trim()===e.trim()){t=t.replace(e.trim(),k.trim());break;}}else if(t.includes(e))t=t.split(e).join(k);}
+      if(t!==o)n.nodeValue=t;});
+    root.querySelectorAll("[placeholder]").forEach(el=>{const m=SW_DICT.find(([e])=>e===el.placeholder);if(m)el.placeholder=m[1];});
+  }catch(e){}
+}
+
+/* ================= ADMIN BACKUP =================
+   Downloads the database as a JSON file to the admin's phone or computer.
+   "Everyday backup" leaves out the notes (they can be installed again from the notes packs), market pictures
+   and job application PDFs, so it is small. "Full backup" takes everything.
+   Restore: Firebase console → Realtime Database → ⋮ → Import JSON (replaces the data – only after a disaster). */
+const BK_SKIP=["content","marketImg","jobDocs"];
+function bkLast(){try{return +localStorage.getItem("jowLastBackup")||0;}catch(e){return 0;}}
+function backupCard(){
+  const last=bkLast(),days=last?Math.floor((Date.now()-last)/864e5):null,due=!last||days>=7;
+  return `<div class="card"><h3>💾 Backup</h3>
+  ${due?`<div class="alert amber">${last?`Last backup was ${days} days ago (${fmtDate(last)}).`:"No backup has been made on this device yet."} Make one now – it takes a minute.</div>`:`<p class="muted">✅ Last backup: ${fmtDate(last)} on this device.</p>`}
+  <button onclick="adminBackup(false)">💾 Everyday backup (small)</button>
+  <button class="ghost" onclick="adminBackup(true)">🗄 Full backup (includes notes, pictures and PDFs – large)</button>
+  <div id="bkOut"></div>
+  <p class="muted">💬 Chat messages are deleted automatically ${MSG_DAYS} days after they are sent (market orders are kept).</p><button class="ghost" onclick="adminChatSweep(true)">🧹 Clear old chat messages now</button>
+  <details><summary class="muted">How to keep and restore backups</summary><ul>
+  <li>Make a backup <b>every week</b> and before any big change.</li>
+  <li>Keep copies in <b>two places</b>, e.g. your phone and Google Drive or a flash disk. The file holds learners' and parents' details – <b>never share it</b>.</li>
+  <li><b>To restore</b> (only after data is lost): Firebase console → Realtime Database → Data → ⋮ menu → <b>Import JSON</b>. This replaces what is in the database, so ask for help first if unsure.</li></ul></details></div>`;
+}
+async function adminBackup(full){
+  if(S.role!=="admin")return;
+  const out=document.getElementById("bkOut"),say=h=>{if(out)out.innerHTML=h;};
+  say(`<p>⏳ Downloading the database… keep the app open.</p>`);
+  try{
+    let data={};
+    if(full){data=(await withTimeout(rawGet("/"),300000))||{};}
+    else{
+      const tok=await auth.currentUser.getIdToken(),res=await fetch(firebaseConfig.databaseURL+"/.json?shallow=true&auth="+encodeURIComponent(tok));
+      if(!res.ok)throw new Error("Could not list the data ("+res.status+")");
+      const keys=Object.keys((await res.json())||{}).filter(k=>!BK_SKIP.includes(k)).sort();
+      for(let i=0;i<keys.length;i++){say(`<p>⏳ ${i+1} of ${keys.length}: ${esc(keys[i])}…</p>`);data[keys[i]]=await withTimeout(rawGet(keys[i]),120000);}
+    }
+    const meta={app:APP_NAME,version:APP_VERSION,made:new Date().toISOString(),type:full?"full":"everyday (without "+BK_SKIP.join(", ")+")"};
+    const text=JSON.stringify(full?data:Object.assign({},data),null,0),name=`JOW-backup-${full?"full":"everyday"}-${today()}.json`;
+    const blob=new Blob([text],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+    try{localStorage.setItem("jowLastBackup",String(Date.now()));localStorage.setItem("jowLastBackupInfo",JSON.stringify(meta));}catch(e){}
+    const mb=(blob.size/1048576).toFixed(blob.size>1048576?1:2);
+    say(`<div class="alert green">✅ Backup saved: <b>${esc(name)}</b> (${mb} MB, ${Object.keys(data).length} sections). Find it in your Downloads, then copy it to Google Drive or a flash disk.</div>`);
+  }catch(e){say(`<div class="alert red">Backup failed: ${esc(e.message)}. Check the internet and try again${full?", or use the Everyday backup":""}.</div>`);}
+}
+
+/* ================= OFFLINE REVISION =================
+   Every learning area a learner opens is saved on the phone (localStorage), and "Save all my notes" saves
+   them all at once. With no internet the learner reads the saved notes and does the quizzes; quiz scores
+   wait in a queue on the phone and are sent when the internet returns. The service worker keeps the app
+   files and the Firebase program files, so the app itself opens offline. */
+const OFF_IDX="jow_off_idx",OFF_L="jow_off_learner",OFF_Q="jow_off_queue";
+function withTimeout(p,ms){return Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error("timeout")),ms))]);}
+function offGet(k){try{return JSON.parse(localStorage.getItem(k)||"null");}catch(e){return null;}}
+function offSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}}
+function offSaveSubject(sid,g,topics){
+  const k="jow_off_"+sid+"_"+g,v={ts:Date.now(),topics:topics.map(t=>({id:t.id,strand:t.strand,substrand:t.substrand,order:t.order,notes:t.notes,questions:t.questions,diagram:t.diagram}))};
+  const idx=offGet(OFF_IDX)||{};
+  if(!offSet(k,v)){const old=Object.entries(idx).filter(([x])=>x!==k).sort((a,b)=>a[1]-b[1]);
+    while(old.length){const [ok]=old.shift();try{localStorage.removeItem(ok);}catch(e){}delete idx[ok];if(offSet(k,v))break;}}
+  if(localStorage.getItem(k)){idx[k]=Date.now();offSet(OFF_IDX,idx);}
+}
+function offSubjectTopics(sid,g){const v=offGet("jow_off_"+sid+"_"+g);return v?v.topics:null;}
+function offHasNotes(){return Object.keys(offGet(OFF_IDX)||{}).length>0&&!!offGet(OFF_L);}
+function offNoteTxt(){const L=S.learner||{},idx=offGet(OFF_IDX)||{},n=learnerSubjects().filter(s=>idx["jow_off_"+s.id+"_"+L.grade]).length;return n?`✅ ${n} learning area${n>1?"s":""} saved on this phone`:"Nothing saved yet";}
+function offRememberLearner(){if(S.learner&&S.user)offSet(OFF_L,{uid:S.user.uid,name:S.learner.name,grade:S.learner.grade,schoolId:S.learner.schoolId,electives:S.learner.electives||null});}
+async function offSaveAll(){
+  const L=S.learner;if(!L)return;offRememberLearner();toast("Saving notes for offline revision…");let n=0;
+  for(const s of learnerSubjects()){try{const t=byOrder(await withTimeout(get(`content/${s.id}/${L.grade}`),20000));if(t.length){offSaveSubject(s.id,L.grade,t);n++;}}catch(e){}}
+  const el=document.getElementById("offNote");if(el)el.textContent=offNoteTxt();
+  toast(n?`✔ ${n} learning area${n>1?"s":""} saved – you can now revise without internet`:"Could not save – check the internet",!n);
+}
+function offlineHome(){
+  const L=offGet(OFF_L);if(!L)return;S.offline=true;S.learner=L;S.role="learner";
+  const idx=offGet(OFF_IDX)||{},subs=subjectsFor(L.grade,L.electives).filter(s=>idx["jow_off_"+s.id+"_"+L.grade]),q=Object.keys(offGet(OFF_Q)||{}).length;
+  render(`<div class="alert amber">📴 <b>No internet – offline revision.</b> Read your saved notes and do the quizzes. ${q?`${q} quiz score${q>1?"s":""} waiting to be sent.`:"Your scores are kept on this phone and sent when the internet returns."}</div>
+  <div class="card"><h2>Hello, ${esc(String(L.name||"").split(" ")[0])} 👋</h2><p class="muted">Grade ${esc(L.grade)} · notes saved on this phone</p></div>
+  <div class="grid">${subs.map(s=>`<button class="tile" onclick="offOpenSubject('${s.id}')"><span>${s.icon}</span>${esc(s.name)}</button>`).join("")||"<p class='muted'>No notes saved yet.</p>"}</div>
+  <button class="ghost" onclick="location.reload()">🔄 Try the internet again</button>`);
+}
+function offOpenSubject(sid){
+  const L=S.learner,t=offSubjectTopics(sid,L.grade)||[],s=subj(sid);S.topics={sid,g:L.grade,list:t};S.backFn=()=>offOpenSubject(sid);
+  let html="",last=null;t.forEach((x,i)=>{if(x.strand!==last){html+=`<div class="strand">${esc(x.strand)}</div>`;last=x.strand;}html+=`<button class="topic" onclick="openTopic(${i})">${esc(x.substrand)}</button>`;});
+  render(`<button class="back" onclick="offlineHome()">← All learning areas</button><h2>${s.icon} ${esc(s.name)} · Grade ${esc(L.grade)}</h2><p class="muted">📴 Saved notes</p><div class="card">${html||"<p class='muted'>No notes saved.</p>"}</div>`);
+}
+function offQueue(path,rec){const q=offGet(OFF_Q)||{};q[path]=rec;offSet(OFF_Q,q);}
+async function offFlush(){const q=offGet(OFF_Q)||{},ks=Object.keys(q);if(!ks.length||!navigator.onLine||!S.user||S.offline)return;
+  for(const p of ks){if(!p.includes("/"+S.user.uid+"/"))continue;try{await withTimeout(db.ref(p).set(q[p]),20000);delete q[p];}catch(e){}}offSet(OFF_Q,q);}
+window.addEventListener("online",()=>{if(S.offline){toast("📶 Internet is back");setTimeout(()=>location.reload(),1200);}else offFlush();});
+
+/* ================= REFERRAL REWARDS =================
+   A payer may type the phone number of the person who invited them (payReqs/{uid}/ref).
+   After confirming, the admin taps one button: the referrer (teacher, parent, staff or trader with that phone)
+   gets free days. refRewards/{payerUid} (admin only) stops a second reward for the same payment. */
+const REF_DAYS={school:30,other:7};
+function refField(id){return `<label>🎁 Referred by (optional – phone number of the person who told you about JOW)<input id="${id}" type="tel" maxlength="13" placeholder="07XXXXXXXX"></label>`;}
+function readRef(id,own){const v=(document.getElementById(id)||{}).value||"";if(!v.trim())return "";const p=cleanPhone(v);
+  if(!/^0[17]\d{8}$/.test(p)){toast("Type the referrer's phone number like 07XXXXXXXX, or leave it empty",1);return false;}
+  if(p===cleanPhone(own)){toast("You cannot refer yourself – leave 'Referred by' empty",1);return false;}return p;}
+function refBtn(uid,r){if(!r||!r.ref)return "";const d=r.kind==="school"?REF_DAYS.school:REF_DAYS.other;
+  return `<div id="refbox_${uid}"><button onclick="refReward('${uid}')">🎁 Give ${esc(r.ref)} ${d} free days for the referral</button></div>`;}
+async function refReward(uid){
+  const box=document.getElementById("refbox_"+uid);
+  try{
+    const r=await get("payReqs/"+uid);if(!r||!r.ref)return toast("No referrer on this payment",1);
+    if(await get("refRewards/"+uid).then(x=>x&&x.mpesa===r.mpesa).catch(()=>false))return toast("This referral was already rewarded",1);
+    const days=r.kind==="school"?REF_DAYS.school:REF_DAYS.other,ph=r.ref;
+    const [tch,acc]=await Promise.all([get("teachers").catch(()=>null),get("access").catch(()=>null)]);
+    const t=list(tch).find(x=>cleanPhone(x.phone)===ph),a=list(acc).find(x=>cleanPhone(x.phone)===ph);
+    if(!t&&!a){if(box)box.innerHTML=`<div class="alert amber">No JOW user has the phone number ${esc(ph)}. Ask them to register first, then tap again later from this payment.</div>`;return;}
+    const useT=!!t&&(!a||confirm(`${ph} is both a teacher (${t.name}) and a ${kindName(a.kind)} (${a.name}).\n\nOK = give the free days to the teacher account\nCancel = give them to the ${kindName(a.kind)} account`));
+    const upd={},name=useT?t.name:a.name;let until;
+    if(useT){until=Math.max(Date.now(),paidUntil(t))+days*864e5;upd[`teachers/${t.id}/paidUntil`]=until;}
+    else{until=Math.max(Date.now(),+a.until||0)+days*864e5;upd[`access/${a.id}/until`]=until;if(a.kind==="trader")upd[`traderPaid/${a.id}`]=until;}
+    upd[`refRewards/${uid}`]={mpesa:r.mpesa,payer:r.name||"",to:useT?t.id:a.id,toName:name,phone:ph,days,ts:Date.now()};
+    await db.ref().update(upd);toast("Referral reward given ✔");
+    if(box)box.innerHTML=`<div class="alert green">🎁 ${esc(name)} got ${days} free days – now active until ${fmtDate(until)}.</div><a href="${smsHref(ph,`JOW: thank you for inviting ${r.name||"a new user"}! You have received ${days} free days. Your access now runs until ${fmtDate(until)}. ${siteLink()}`)}"><button class="ghost">📩 Thank them by SMS</button></a>`;
+  }catch(e){toast("Could not give the reward: "+e.message,1);}
+}
+/* ================= LEARNER ID CARDS =================
+   Printed by the school for one class. No photo is stored in the app: each card has an empty box for a
+   passport photo glued on after printing. The QR code holds only the learner's JOW code. */
+function loadQrLib(){return window.qrcode?Promise.resolve(true):new Promise(ok=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js";sc.onload=()=>ok(!!window.qrcode);sc.onerror=()=>ok(false);document.head.appendChild(sc);});}
+function qrSvg(text){try{const q=window.qrcode(0,"M");q.addData(text);q.make();return q.createSvgTag({cellSize:3,margin:1});}catch(e){return "";}}
+async function idCards(){
+  const L=(S.ldRows||[]).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));if(!L.length)return toast("No learners in this class",1);
+  const qrOk=await loadQrLib(),sc=ldSchool(),cls=S.ld.g,yr=new Date().getFullYear();
+  printView(`<style>.idg{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.idc{border:2px solid #1F5C3A;border-radius:10px;padding:8px;display:flex;gap:8px;break-inside:avoid;page-break-inside:avoid;font-size:12px;min-height:150px}
+  .idc .ph{width:70px;height:88px;border:1px dashed #94a3b8;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:#64748b;flex:none}
+  .idc h4{margin:0 0 2px;color:#1F5C3A;font-size:13px}.idc .q svg{width:64px;height:64px}@media print{.idg{gap:6px}}</style>
+  <p class="noprint muted">Print on card paper or thick A4, cut out and glue a passport photo in each box. ${qrOk?"The QR code contains only the learner's JOW code.":"QR codes need internet the first time – the learner codes are printed instead."}</p>
+  <div class="idg">${L.map(x=>`<div class="idc"><div class="ph">Passport<br>photo</div><div style="flex:1;min-width:0"><h4>${esc(schoolName(sc))}</h4><div class="muted" style="font-size:10px">LEARNER IDENTITY CARD · ${yr}</div>
+  <div style="margin-top:4px"><b>${esc(x.name)}</b></div><div>${esc(clsName(cls))}</div>${x.nemis?`<div>NEMIS: ${esc(x.nemis)}</div>`:""}${x.lcode?`<div>JOW code: <b>${esc(x.lcode)}</b></div>`:""}
+  <div style="margin-top:6px;font-size:10px">Signature: ____________</div></div>${qrOk&&x.lcode?`<div class="q">${qrSvg(x.lcode)}</div>`:""}</div>`).join("")}</div>`,
+  S.role==="staff"?"schoolStaffHome()":"staffHome('ldata')");
+}
+/* ================= CLASS ANALYSIS (one exam, compared with the class's previous exam) ================= */
+function examAnalysis(){
+  const {meta,eid,g,t,rubs}=S.ex,out=+meta.out,{R}=examCalc(),sat=R.filter(x=>x.n);
+  if(!sat.length)return toast("Enter some marks first",1);
+  const subs=SUBJECTS.filter(s=>R.some(x=>x.m[s.id]!=null)).map(s=>{const v=R.filter(x=>x.m[s.id]!=null).map(x=>100*x.m[s.id]/out);return {s,n:v.length,mean:v.reduce((a,b)=>a+b,0)/v.length,hi:Math.max(...v),lo:Math.min(...v)};}).sort((a,b)=>b.mean-a.mean);
+  const mean=sat.reduce((a,x)=>a+x.avg,0)/sat.length;
+  /* previous exam of this class (any term), by date */
+  const all=[];Object.entries((rubs||{})._exams||{}).forEach(([tt,ex])=>Object.entries(ex||{}).forEach(([id,m])=>all.push(Object.assign({id,t:tt},m))));
+  const key=m=>(m.date||"")+String(m.ts||0).padStart(15,"0"),prev=all.filter(m=>m.id!==eid&&key(m)<key(meta)).sort((a,b)=>key(b).localeCompare(key(a)))[0];
+  let moves=[];if(prev){const po=+prev.out||100;moves=sat.map(x=>{const pm=(((((rubs||{})[x.id]||{})[prev.t]||{}).exams||{})[prev.id]||{}).m||{},ks=Object.keys(pm).filter(k=>pm[k]!=null&&pm[k]!=="");
+    if(!ks.length)return null;const pa=100*ks.reduce((a,k)=>a+(+pm[k]),0)/(ks.length*po);return {name:x.name,now:x.avg,was:pa,d:x.avg-pa};}).filter(Boolean);}
+  const drop=moves.filter(m=>m.d<=-10).sort((a,b)=>a.d-b.d),rise=moves.filter(m=>m.d>=10).sort((a,b)=>b.d-a.d);
+  const LV=["EE1","EE2","ME1","ME2","AE1","AE2","BE1","BE2"],lv={};sat.forEach(x=>lv[x.lvl]=(lv[x.lvl]||0)+1);const lmax=Math.max(1,...Object.values(lv));
+  const bar=(p,c)=>`<div style="background:#e2e8f0;border-radius:6px;height:12px"><div style="background:${c||"#1F5C3A"};height:12px;border-radius:6px;width:${Math.max(2,Math.round(p))}%"></div></div>`;
+  printView(`<h2>${esc(schoolName(exSchool()))}</h2><p class="sub"><b>CLASS ANALYSIS – ${esc(meta.title.toUpperCase())} – ${esc(clsName(g))} – ${termName(t).toUpperCase()}</b></p>
+  <p><b>Class mean: ${Math.round(mean)}% (${lvlFromPct(mean)})</b> · ${sat.length} learners sat${prev?` · compared with <b>${esc(prev.title)}</b> (${termName(prev.t)})`:""}</p>
+  <h3>Learning areas – mean score</h3>${subs.map((x,i)=>`<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><span>${i===0?"⭐ ":i===subs.length-1&&subs.length>1?"⚠️ ":""}${esc(x.s.name)}</span><b>${Math.round(x.mean)}% · ${lvlFromPct(x.mean)}</b></div>${bar(x.mean,x.mean<41?"#b91c1c":x.mean<58?"#b45309":"#1F5C3A")}<small class="muted">Highest ${Math.round(x.hi)}% · lowest ${Math.round(x.lo)}% · ${x.n} sat</small></div>`).join("")}
+  <p>Strongest: <b>${esc(subs[0].s.name)}</b>${subs.length>1?` · Needs most support: <b>${esc(subs[subs.length-1].s.name)}</b>`:""}</p>
+  <h3>Performance levels (learners' averages)</h3><table>${LV.map(l=>`<tr><td style="width:50px"><b>${l}</b></td><td>${bar(100*(lv[l]||0)/lmax,"#64748b")}</td><td class="r" style="width:40px">${lv[l]||0}</td></tr>`).join("")}</table>
+  ${prev?`<h3>⚠️ Dropped by 10 points or more since the last exam (${drop.length})</h3>${drop.length?`<table><tr><th>Learner</th><th class="r">Before</th><th class="r">Now</th><th class="r">Change</th></tr>${drop.map(m=>`<tr><td>${esc(m.name)}</td><td class="r">${Math.round(m.was)}%</td><td class="r">${Math.round(m.now)}%</td><td class="r bad">${Math.round(m.d)}</td></tr>`).join("")}</table><p class="muted">Talk to these learners and their parents early.</p>`:`<p class="muted">No learner dropped by 10 points or more. 👏</p>`}
+  <h3>🌟 Improved by 10 points or more (${rise.length})</h3>${rise.length?`<table><tr><th>Learner</th><th class="r">Before</th><th class="r">Now</th><th class="r">Change</th></tr>${rise.map(m=>`<tr><td>${esc(m.name)}</td><td class="r">${Math.round(m.was)}%</td><td class="r">${Math.round(m.now)}%</td><td class="r ok">+${Math.round(m.d)}</td></tr>`).join("")}</table>`:`<p class="muted">None this time.</p>`}`
+  :`<p class="muted">This is the first exam recorded for this class, so there is nothing to compare with yet.</p>`}
+  <p class="muted">${LEVEL_KEY}</p>`,`examView('${eid}')`);
+}
+
+/* ================= JOW PAYMENT RECEIPTS & MONEY DASHBOARD =================
+   payLog/{rc}            ← admin only: every payment the admin confirms (money dashboard)
+   myReceipts/{uid}/{rc}  ← the payer reads their own receipts
+   Payments that a school collects from parents get a receipt from the school and stay out of payLog. */
+function payRec(uid,r,until,issuer){
+  const rc=genReceipt(),rec={rc,uid,kind:r.kind,name:r.name||"",phone:r.phone||"",mpesa:r.mpesa||"",amount:+r.amount||0,ts:Date.now(),issuer:issuer||APP_NAME};
+  if(r.terms)rec.terms=+r.terms;if(until)rec.until=until;if(r.school)rec.school=r.school;
+  const u={[`myReceipts/${uid}/${rc}`]:rec,[`payReqs/${uid}/rc`]:rc};if(!issuer)u[`payLog/${rc}`]=rec;
+  return {u,rc,rec};
+}
+function payFor(x){return x.kind==="school"?`JOW for the whole school – ${planName(+x.terms||1)}${x.school?" ("+schoolName(x.school)+")":""}`:x.kind==="job"?"Teaching job application fee":x.kind==="trader"?"JOW market listing (two months)":x.kind==="parent"?"JOW parent access (one term)":x.kind==="staff"?"JOW school staff access (one term)":x.kind==="teacher"?"JOW teacher access (one term)":x.kind==="english"?`English lessons for parents (${+x.weeks||1} week${(+x.weeks||1)>1?"s":""})`:"JOW "+kindName(x.kind)+" access";}
+function jowReceiptHtml(x){
+  return `<h2>${esc(x.issuer||APP_NAME)}</h2><p class="sub"><b>OFFICIAL PAYMENT RECEIPT</b></p>
+  <table><tr><td><b>Receipt No.</b></td><td>${esc(x.rc)}</td></tr><tr><td><b>Date</b></td><td>${fmt(x.ts)}</td></tr>
+  <tr><td><b>Received from</b></td><td>${esc(x.name)}</td></tr><tr><td><b>Phone</b></td><td>${esc(x.phone||"—")}</td></tr>
+  <tr><td><b>Payment for</b></td><td>${esc(payFor(x))}</td></tr><tr><td><b>Amount</b></td><td><b>${ksh(x.amount)}</b></td></tr>
+  <tr><td><b>In words</b></td><td>Kenya Shillings ${amtWords(x.amount)} Only</td></tr><tr><td><b>Paid by</b></td><td>M-Pesa · ${esc(x.mpesa)}</td></tr>
+  ${x.until?`<tr><td><b>Valid until</b></td><td>${fmtDate(x.until)}</td></tr>`:""}
+  <tr><td><b>Received by</b></td><td>${esc(x.issuer||APP_NAME)}</td></tr></table>
+  ${x.void?`<div class="alert red"><b>THIS RECEIPT IS VOID.</b> ${esc(x.voidWhy||"")}</div>`:`<div class="stamp">Thank you for your payment</div>`}`;
+}
+function recBtn(x){S.recCache=S.recCache||{};S.recCache[x.rc]=x;return `<button class="ghost" onclick="showRec('${x.rc}')">🧾 View receipt ${esc(x.rc)}</button>`;}
+function showRec(rc){const x=(S.recCache||{})[rc];if(!x)return toast("Receipt not found",1);(S.recStack=S.recStack||[]).push($app.innerHTML);
+  render(`<div class="noprint"><button onclick="window.print()">🖨 Print / Save as PDF</button><button class="ghost" onclick="recBack()">← Back</button></div><div class="sheet">${jowReceiptHtml(x)}</div>`);}
+function recBack(){const h=(S.recStack||[]).pop();if(h!=null){$app.innerHTML=h;window.scrollTo(0,0);}else location.reload();}
+async function myReceipts(){
+  (S.recStack=S.recStack||[]).push($app.innerHTML);
+  const u=S.inParent?pApp().auth.currentUser:auth.currentUser;
+  if(!u||u.isAnonymous){render(`<button class="back" onclick="recBack()">← Back</button><div class="card"><h2>🧾 My receipts</h2><p>Log in first (parent, teacher, school staff, trader or job applicant), then tap <b>🧾 My receipts</b> again.</p></div>`);return;}
+  render(`<button class="back" onclick="recBack()">← Back</button><div class="card"><h2>🧾 My receipts</h2><div id="myrc">Loading…</div></div>`);
+  const all=list(await (S.inParent?pGet:get)("myReceipts/"+u.uid).catch(()=>null)).sort((a,b)=>b.ts-a.ts),el=document.getElementById("myrc");if(!el)return;
+  S.recCache=S.recCache||{};all.forEach(x=>S.recCache[x.rc]=x);
+  el.innerHTML=all.length?all.map(x=>`<div class="q"><b>${esc(x.rc)}</b> · ${fmtDate(x.ts)}<br>${esc(payFor(x))} · <b>${ksh(x.amount)}</b>${x.void?` · <span class="bad">VOID</span>`:""}<br><button class="ghost" onclick="showRec('${x.rc}')">Open receipt</button></div>`).join("")
+    :`<p class="muted">No receipts yet. When the admin or your school confirms your payment, the receipt appears here.</p>`;
+}
+/* ---- admin money dashboard ---- */
+const MONEY_KINDS={english:"English for parents",teacher:"Teachers",staff:"School staff",parent:"Parents",school:"Whole schools",trader:"Traders & skills",job:"Job applications"};
+async function tabMoney(){
+  if(S.role!=="admin")return;
+  tabEl().innerHTML=`<div class="card">Loading payments…</div>`;
+  const [log,reqs,treqs]=await Promise.all([get("payLog").catch(()=>null),get("payReqs").catch(()=>null),get("teacherRequests").catch(()=>null)]);
+  const recs=list(log).filter(x=>!x.void),seen=new Set(recs.map(x=>x.mpesa));
+  /* payments confirmed before receipts existed (only the latest one per person is known) */
+  list(reqs).filter(r=>r.status==="approved"&&!r.school&&r.mpesa&&!seen.has(r.mpesa)).forEach(r=>recs.push({rc:"(older)",kind:r.kind,name:r.name,phone:r.phone,mpesa:r.mpesa,amount:+r.amount||0,ts:+r.approvedAt||+r.ts||0,old:true}));
+  list(treqs).filter(r=>r.status==="approved"&&r.mpesaCode&&r.kind!=="more"&&!seen.has(r.mpesaCode)).forEach(r=>recs.push({rc:"(older)",kind:"teacher",name:r.name,phone:r.phone,mpesa:r.mpesaCode,amount:TEACHER_FEE,ts:+r.renewedAt||+r.approvedAt||+r.ts||0,old:true}));
+  recs.sort((a,b)=>b.ts-a.ts);S.moneyRecs=recs;
+  const mk=ts=>{const d=new Date(ts);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");},mName=k=>new Date(k+"-01").toLocaleDateString("en-KE",{month:"short",year:"numeric"});
+  const byM={},byK={};let total=0;
+  recs.forEach(x=>{const m=mk(x.ts);byM[m]=byM[m]||{t:0,n:0};byM[m].t+=x.amount;byM[m].n++;byK[x.kind]=(byK[x.kind]||0)+x.amount;total+=x.amount;});
+  const now=mk(Date.now()),months=Object.keys(byM).sort().reverse().slice(0,12),max=Math.max(1,...months.map(m=>byM[m].t));
+  const thisM=(byM[now]||{t:0,n:0});
+  tabEl().innerHTML=`<div class="card"><h3>💰 Money received</h3>
+  <p style="font-size:1.3em">This month: <b>${ksh(thisM.t)}</b> <small class="muted">(${thisM.n} payment${thisM.n===1?"":"s"})</small></p>
+  <p>All time: <b>${ksh(total)}</b> from ${recs.length} payment${recs.length===1?"":"s"}</p>
+  <p class="muted">Counts payments you confirmed. Parent fees that schools collect themselves are the schools' money and are not counted.</p></div>
+  <div class="card"><h3>By month</h3>${months.length?months.map(m=>`<div style="margin:6px 0"><div style="display:flex;justify-content:space-between"><span>${mName(m)}</span><b>${ksh(byM[m].t)}</b></div><div style="background:#e2e8f0;border-radius:6px;height:12px"><div style="background:#1F5C3A;height:12px;border-radius:6px;width:${Math.round(byM[m].t/max*100)}%"></div></div></div>`).join(""):`<p class="muted">No payments yet.</p>`}</div>
+  <div class="card"><h3>By type</h3><table class="sheet-t" style="width:100%">${Object.entries(MONEY_KINDS).map(([k,n])=>`<tr><td>${n}</td><td style="text-align:right"><b>${ksh(byK[k]||0)}</b></td><td style="text-align:right" class="muted">${total?Math.round((byK[k]||0)/total*100):0}%</td></tr>`).join("")}</table></div>
+  <div class="card"><h3>Latest payments</h3><button class="ghost" onclick="moneyCsv()">⬇ Download all as a spreadsheet (CSV)</button>
+  ${recs.slice(0,40).map(x=>`<div class="q"><b>${ksh(x.amount)}</b> · ${esc(x.name||"")} <small>(${esc(kindName(x.kind))})</small><br><small class="muted">${fmt(x.ts)} · M-Pesa ${esc(x.mpesa)} · ${x.old?"before receipts":esc(x.rc)}</small>${x.old?"":`<br><button class="ghost" onclick="moneyRec('${x.rc}')">🧾 Receipt</button>`}</div>`).join("")||`<p class="muted">No payments yet.</p>`}</div>`;
+}
+function moneyRec(rc){const x=(S.moneyRecs||[]).find(r=>r.rc===rc);if(!x)return;S.recCache=S.recCache||{};S.recCache[rc]=x;showRec(rc);}
+function moneyCsv(){
+  const q=v=>`"${String(v==null?"":v).replace(/"/g,'""')}"`,rows=[["Date","Receipt","Type","Name","Phone","M-Pesa code","Amount (KSh)"]].concat((S.moneyRecs||[]).map(x=>[new Date(x.ts).toISOString().slice(0,10),x.rc,kindName(x.kind),x.name,x.phone,x.mpesa,x.amount]));
+  const blob=new Blob([rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="JOW-payments.csv";document.body.appendChild(a);a.click();a.remove();
+}
+
 /* ================= SHARE THE APP (link + QR code) ================= */
 const APP_URL="https://jow26905.github.io/Public-/";
 const QR_SVG="<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"198\" height=\"198\" class=\"segno\"><path transform=\"scale(6)\" class=\"qrline\" stroke=\"#065f46\" d=\"M2 2.5h7m2 0h2m1 0h3m1 0h1m1 0h2m2 0h7m-29 1h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h2m3 0h2m1 0h1m5 0h1m-29 1h1m1 0h3m1 0h1m3 0h5m1 0h1m1 0h1m3 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m4 0h5m3 0h2m1 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h1m1 0h4m2 0h1m1 0h3m1 0h1m-29 1h1m5 0h1m2 0h1m1 0h3m1 0h2m1 0h2m2 0h1m5 0h1m-29 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-18 1h4m1 0h2m1 0h1m-20 1h1m1 0h1m1 0h1m1 0h1m2 0h2m3 0h4m1 0h2m3 0h1m2 0h1m-27 1h1m3 0h1m2 0h1m1 0h1m1 0h1m1 0h1m5 0h1m1 0h2m1 0h1m2 0h1m-28 1h2m2 0h2m1 0h1m2 0h1m1 0h1m4 0h1m1 0h3m3 0h3m-29 1h6m2 0h1m2 0h1m3 0h9m3 0h1m-28 1h1m1 0h6m1 0h1m5 0h3m4 0h2m1 0h1m1 0h2m-29 1h1m1 0h3m4 0h1m3 0h1m6 0h1m1 0h2m1 0h1m2 0h1m-27 1h1m1 0h1m1 0h1m3 0h2m2 0h1m2 0h1m5 0h1m1 0h1m1 0h2m-27 1h2m5 0h1m3 0h2m2 0h3m5 0h1m1 0h1m-27 1h1m1 0h1m1 0h3m2 0h1m1 0h1m1 0h1m1 0h5m1 0h2m1 0h1m1 0h2m-27 1h4m4 0h3m1 0h1m1 0h1m3 0h1m1 0h1m2 0h2m1 0h1m-29 1h1m1 0h2m2 0h2m1 0h3m1 0h1m3 0h1m4 0h2m3 0h2m-28 1h1m1 0h1m1 0h1m3 0h1m1 0h1m3 0h1m1 0h2m1 0h2m2 0h2m1 0h1m-28 1h1m2 0h1m2 0h1m1 0h1m2 0h2m2 0h2m3 0h5m-17 1h1m2 0h3m2 0h5m3 0h1m1 0h3m-29 1h7m2 0h1m1 0h1m2 0h1m1 0h1m1 0h3m1 0h1m1 0h2m1 0h2m-29 1h1m5 0h1m2 0h9m2 0h1m3 0h2m2 0h1m-29 1h1m1 0h3m1 0h1m1 0h3m1 0h1m1 0h4m2 0h5m3 0h1m-29 1h1m1 0h3m1 0h1m2 0h1m1 0h1m2 0h1m1 0h6m1 0h2m1 0h3m-29 1h1m1 0h3m1 0h1m1 0h1m7 0h1m2 0h1m1 0h1m1 0h3m2 0h1m-29 1h1m5 0h1m3 0h4m3 0h4m2 0h2m2 0h1m-28 1h7m1 0h5m3 0h2m2 0h3m4 0h2\"/></svg>";
@@ -4545,15 +4998,16 @@ function shareApp(){
   <div class="card" style="text-align:center"><h2>📤 Share JOW Learning Services</h2>
   <p>Anyone can open the app on <b>any phone, tablet or computer</b> with an internet browser (Chrome, Safari, Opera Mini, Firefox…). <b>No GitHub or Firebase account is needed</b> – just the link.</p>
   <div style="background:#fff;display:inline-block;padding:8px;border-radius:12px;border:1px solid #e2e8f0;max-width:240px">${QR_SVG.replace("<svg","<svg style='width:100%;height:auto'")}</div>
-  <p class="muted">Scan with the phone camera to open</p>
+  <p class="muted">Scan with the phone camera to open</p><p>🏫 <b>Junior School</b> (Grades 7–9) and 🎓 <b>Senior School</b> (Grades 10–12) – one link for both.</p>
   <p style="font-size:1.1em;word-break:break-all"><b>${APP_URL}</b></p>
-  ${navigator.share?`<button onclick="navigator.share({title:'JOW Learning Services',text:'Revision, results, school messages and the school market – CBE Junior School',url:APP_URL}).catch(()=>{})">📤 Share link</button>`:""}
+  ${navigator.share?`<button onclick="navigator.share({title:'JOW Learning Services',text:'Revision, results, school messages and the school market – CBE Junior and Senior School (Grades 7–12)',url:APP_URL}).catch(()=>{})">📤 Share link</button>`:""}
   <button class="ghost" onclick="copyText(APP_URL)">📋 Copy link</button>
-  <a href="${smsHref("","JOW Learning Services – CBE Junior School revision, results and school messages. Open: "+APP_URL)}"><button class="ghost">📩 Send by SMS</button></a></div>
+  <a href="${smsHref("","JOW Learning Services – CBE Junior & Senior School (Grades 7–12) revision, results and school messages. Open: "+APP_URL)}"><button class="ghost">📩 Send by SMS</button></a></div>
+  <div class="card"><h3>🎁 Invite and earn free days</h3><p>When someone you invite pays for JOW, they type <b>your phone number</b> in the box "Referred by". When the admin confirms their payment, you get <b>${REF_DAYS.school} free days</b> for bringing a whole school, or <b>${REF_DAYS.other} free days</b> for any other new user.</p></div>
   <div class="card"><h3>Who logs in how</h3><ul>
-  <li><b>Learners:</b> open the link, fill in name, age, grade and school. Later use the learner code and PIN on any phone.</li>
-  <li><b>Parents:</b> open the link → Parent login → the parent code from the class teacher.</li>
-  <li><b>Teachers:</b> open the link → Teacher / Admin login.</li>
+  <li><b>Learners:</b> open the link, choose Junior or Senior School, then fill in name, age, grade and school. Later use the learner code and PIN on any phone.</li>
+  <li><b>Parents:</b> open the link → Parent login → 🏫 Junior School or 🎓 Senior School → the parent code from the class teacher.</li>
+  <li><b>Junior School teachers:</b> open the link → Teacher / Admin login.</li><li><b>Senior School teachers:</b> open the link → 🎓 Senior School teachers (Grades 10–12).</li>
   <li><b>School heads and bursars:</b> open the link → Teacher / Admin login → School staff (school code + ID number).</li>
   <li><b>Traders:</b> open the link → Traders – sell school items.</li></ul>
   <p class="muted">Tip: after opening, tap <b>Install</b> (or browser menu → Add to Home screen) to keep the app like a normal app.</p></div>`);

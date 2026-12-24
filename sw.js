@@ -1,6 +1,7 @@
 // JOW Learning Services - service worker
 // Makes the app installable and quick to open.
-// It only stores files from your own site. Firebase (login, data, chats) is never cached.
+// It stores files from your own site and the Firebase program files (so learners can revise
+// offline). Firebase data (logins, notes, chats) is never cached here.
 
 const CACHE = 'jow-v6';
 const CORE_FILES = [
@@ -30,7 +31,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  const lib = url.origin === 'https://www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
+  const qr = url.origin === 'https://cdnjs.cloudflare.com' && url.pathname.includes('/qrcode-generator/');
+  if (req.method !== 'GET' || (url.origin !== self.location.origin && !lib && !qr)) return;
 
   // Open at once from the saved copy, and fetch the newest version in the
   // background for next time. With no saved copy yet, wait for the network
@@ -39,11 +42,13 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE).then(async (cache) => {
       const saved = await cache.match(req, { ignoreSearch: true });
       const fresh = fetch(req)
-        .then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; })
+        .then((res) => { if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()); return res; })
         .catch(() => null);
       if (saved) { event.waitUntil(fresh); return saved; }
       const res = await fresh;
-      return res || (await cache.match('./index.html')) || Response.error();
+      if (res) return res;
+      if (lib || qr) return Response.error();
+      return (await cache.match('./index.html')) || Response.error();
     })
   );
 });
