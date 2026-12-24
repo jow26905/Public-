@@ -421,6 +421,7 @@ auth.onAuthStateChanged(async u=>{
       }else if(S.request){S.role="pending";pendingScreen(t);}
       else{toast("This account has no teacher access.",1);await auth.signOut();return;}
     }
+    if(S.role&&S.role!=="admin")markDaily(S.role==="expired"||S.role==="pending"?"teacher":S.role,db,u.uid);
   }catch(e){render(`<div class="card"><h2>Could not connect</h2><p>Check your internet connection and the database rules.</p><p class="muted">${esc(e.message)}</p><button onclick="location.reload()">Try again</button></div>`);}
   topBar();
 });
@@ -948,6 +949,7 @@ function staffHome(tab){
    <details><summary class="muted">Request another ${tLevel()==="senior"?"subject":"learning area"}</summary>${subjChecks("mq_",null,tLevel())}<button class="ghost" onclick="requestMore()">Send request</button></details>
    <details><summary class="muted">Change my password</summary><input id="newpc" type="password" placeholder="New password (6+ characters)"><button class="ghost" onclick="changePass()">Save password</button></details>
    <div id="recBox"></div>`}</div>
+  ${S.role==="admin"?`<div class="card" id="usageCard"><h3>📊 Users</h3><p class="muted">Loading…</p></div>${(setTimeout(usageCard,1500),"")}`:""}
   ${S.role==="admin"?backupCard():""}
   ${S.role==="admin"?`<div class="card"><h3>🕘 Staff sign-in register</h3><label>School<select id="saSch" onchange="saList()">${sortedSchools().map(([id,x])=>`<option value="${id}">${esc(x.name)}</option>`).join("")}</select></label><button class="ghost" onclick="saList()">View register</button><div id="saOut"></div></div>`:`<div id="saBox"></div>`}
   <div class="card"><details><summary><b>🔑 Reset a learner's PIN</b></summary><p class="muted">Search by name or learner code${S.role==="admin"?"":" (your school only)"}.</p><input id="rpq" placeholder="e.g. Brian or LRN-K7QP2X"><button class="ghost" onclick="findLearnerForPin()">Search</button><div id="rpres"></div></details></div>
@@ -2863,7 +2865,7 @@ async function parentHome(){S.pView="home";
     ${kids.map(k=>k.stopped?`<div class="card bad">One parent code has been stopped by the class teacher. Ask the teacher for a new code.</div>`:childCard(k)).join("")||"<div class='card'>No child linked yet.</div>"}
     ${uniq(kids.filter(k=>!k.stopped).map(k=>k.pc.school)).map(sc=>{const k=kids.find(x=>!x.stopped&&x.pc.school===sc);return `<button class="ghost" onclick="calendarPage('${sc}','parentHome()',pGet,${esc(JSON.stringify(k.pc.schoolName||""))})">📅 School calendar${kids.filter(x=>!x.stopped).length>1?" – "+esc(k.pc.schoolName||""):""}</button>`;}).join("")}
     <div class="card"><details><summary class="muted">Add another child (new parent code)</summary><input id="pcode2" autocapitalize="characters" placeholder="PAR-XXXX-XXXX"><button class="ghost" onclick="addChild()">Add child</button></details></div>`);
-    startParentWatch();startParentOfficeWatch();startBuyerWatch();
+    startParentWatch();startParentOfficeWatch();startBuyerWatch();markDaily("parent",pApp().db,uid);
   }catch(e){render(`<div class="card bad">Could not load: ${esc(e.message)}</div><button onclick="parentHome()">Try again</button>`);}
 }
 function bkEntries(k){const b=k.bk||{};return Object.keys(b).filter(x=>/^b\d+$/.test(x)).flatMap(bn=>Object.values(b[bn]||{}).map(e=>Object.assign({bn},e))).sort((a,b)=>(b.ts||0)-(a.ts||0));}
@@ -4764,6 +4766,38 @@ function swApply(root){
       if(t!==o)n.nodeValue=t;});
     root.querySelectorAll("[placeholder]").forEach(el=>{const m=SW_DICT.find(([e])=>e===el.placeholder);if(m)el.placeholder=m[1];});
   }catch(e){}
+}
+
+/* ================= DAILY USERS =================
+   daily/{YYYY-MM-DD}/{role}/{uid} = true – written once a day per person when they open the app.
+   Only the admin reads it. The admin page keeps the last 60 days and deletes older days. */
+const DAILY_ROLES={learner:"Learners",parent:"Parents",teacher:"Teachers",staff:"School staff",trader:"Traders & sellers"};
+function markDaily(role,dbx,uid){
+  if(!DAILY_ROLES[role]||!uid)return;const d=today(),k="jow_daily_"+d+"_"+role+"_"+uid;
+  try{if(localStorage.getItem(k))return;}catch(e){}
+  dbx.ref(`daily/${d}/${role}/${uid}`).set(true).then(()=>{try{localStorage.setItem(k,"1");}catch(e){}}).catch(()=>{});
+}
+async function usageCard(){
+  const el=document.getElementById("usageCard");if(!el||S.role!=="admin")return;
+  try{
+    const days=lastDays(30),tok=await auth.currentUser.getIdToken();
+    const shallow=async p=>{try{const r=await fetch(firebaseConfig.databaseURL+"/"+p+".json?shallow=true&auth="+encodeURIComponent(tok));return r.ok?Object.keys((await r.json())||{}):[];}catch(e){return [];}};
+    const all=(await withTimeout(rawGet("daily"),60000).catch(()=>null))||{};
+    const cnt=d=>{const x=all[d]||{},o={};let t=0;Object.keys(DAILY_ROLES).forEach(r=>{o[r]=Object.keys(x[r]||{}).length;t+=o[r];});o.total=t;return o;};
+    const t=cnt(days[0]),y=cnt(days[1]),w=new Set(),m=new Set();
+    days.forEach((d,i)=>{const x=all[d]||{};Object.entries(x).forEach(([r,us])=>Object.keys(us||{}).forEach(u=>{if(i<7)w.add(u);m.add(u);}));});
+    const [lrn,tch,sch,par,trd,stf]=await Promise.all(["learners","teachers","schools","parentLinks","traders","schoolStaff"].map(shallow));
+    const max=Math.max(1,...days.slice(0,14).map(d=>cnt(d).total));
+    el.innerHTML=`<h3>📊 Users</h3>
+    <p style="font-size:1.3em">Today: <b>${t.total}</b> <small class="muted">· yesterday ${y.total}</small></p>
+    <p class="muted">${Object.entries(DAILY_ROLES).map(([r,n])=>`${n}: <b>${t[r]}</b>`).join(" · ")}</p>
+    <p>Last 7 days: <b>${w.size}</b> different people · last 30 days: <b>${m.size}</b></p>
+    <details><summary class="muted">Last 14 days</summary>${days.slice(0,14).map(d=>{const c=cnt(d).total;return `<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="width:90px;font-size:13px">${new Date(d+"T00:00").toLocaleDateString("en-KE",{weekday:"short",day:"numeric",month:"short"})}</span><div style="flex:1;background:#e2e8f0;border-radius:6px;height:10px"><div style="background:#1F5C3A;height:10px;border-radius:6px;width:${Math.round(c/max*100)}%"></div></div><b style="width:36px;text-align:right">${c}</b></div>`;}).join("")}</details>
+    <h4 style="margin:10px 0 4px">Registered so far</h4><p class="muted">Learners <b>${lrn.length}</b> · Parents <b>${par.length}</b> · Teachers <b>${tch.length}</b> · School staff <b>${stf.length}</b> · Schools <b>${sch.length}</b> · Traders <b>${trd.length}</b></p>
+    <p class="muted" style="font-size:12px">"Today" counts each person once, the first time they open the app that day. Counting started when this version was uploaded.</p>`;
+    /* keep 60 days */
+    const old=Object.keys(all).filter(d=>d<lastDays(60)[59]);if(old.length){const u={};old.forEach(d=>u["daily/"+d]=null);db.ref().update(u).catch(()=>{});}
+  }catch(e){el.innerHTML=`<h3>📊 Users</h3><p class="bad">Could not load: ${esc(e.message)}</p>`;}
 }
 
 /* ================= ADMIN BACKUP =================
